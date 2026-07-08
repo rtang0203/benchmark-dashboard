@@ -1,7 +1,7 @@
 "use client";
 
 import { ResponsiveContainer, LineChart, CartesianGrid, XAxis, YAxis, Tooltip, Line } from "recharts";
-import type { WeekPoint } from "@/lib/mockData";
+import type { WeekPoint } from "@/lib/types"
 import { chartThemes, type CanvasTheme, type ChartPalette } from "@/lib/theme";
 import { formatCurrency } from "@/lib/format";
 

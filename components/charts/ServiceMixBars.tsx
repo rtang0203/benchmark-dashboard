@@ -1,6 +1,6 @@
 "use client";
 
-import type { ServiceCategoryRevenue } from "@/lib/mockData";
+import type { ServiceCategoryRevenue } from "@/lib/types"
 import { formatCurrency } from "@/lib/format";
 
 export default function ServiceMixBars({ services }: { services: ServiceCategoryRevenue[] }) {

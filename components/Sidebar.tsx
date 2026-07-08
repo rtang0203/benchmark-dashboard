@@ -1,8 +1,8 @@
 "use client";
 
 import { Lock } from "@/components/ui/icons";
-import type { UserRole } from "@/lib/mockData";
-import { tabAccess } from "@/lib/mockData";
+import type { UserRole } from "@/lib/types"
+import { tabAccess } from "@/lib/types"
 
 const allTabs = [
   { id: "overview",        label: "Overview" },

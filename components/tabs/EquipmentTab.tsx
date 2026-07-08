@@ -1,6 +1,6 @@
 "use client";
 
-import type { TenantData, EquipmentRow } from "@/lib/mockData";
+import type { TenantData, EquipmentRow } from "@/lib/types";
 import { formatCurrency } from "@/lib/format";
 
 export default function EquipmentTab({ tenant }: { tenant: TenantData }) {

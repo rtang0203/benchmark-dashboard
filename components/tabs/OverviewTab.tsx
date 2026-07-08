@@ -1,6 +1,6 @@
 "use client";
 
-import type { TenantData } from "@/lib/mockData";
+import type { TenantData } from "@/lib/types"
 import type { CanvasTheme } from "@/lib/theme";
 import { formatCurrency, formatNumber, formatPercent, formatDate } from "@/lib/format";
 import KpiTile from "@/components/ui/KpiTile";

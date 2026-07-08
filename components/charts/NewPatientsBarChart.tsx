@@ -1,7 +1,7 @@
 "use client";
 
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar } from "recharts";
-import type { NewPatientWeek } from "@/lib/mockData";
+import type { NewPatientWeek } from "@/lib/types"
 import { chartThemes, type CanvasTheme, type ChartPalette } from "@/lib/theme";
 
 function ChartTooltip({ active, payload, label, c }: { active?: boolean; payload?: Array<{ value: number }>; label?: string; c?: ChartPalette }) {

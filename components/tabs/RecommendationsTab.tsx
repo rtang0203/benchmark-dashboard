@@ -1,6 +1,6 @@
 "use client";
 
-import type { TenantData } from "@/lib/mockData";
+import type { TenantData } from "@/lib/types"
 import { formatCurrency } from "@/lib/format";
 import Card from "@/components/ui/Card";
 import Tag from "@/components/ui/Tag";
@@ -8,6 +8,19 @@ import Tag from "@/components/ui/Tag";
 export default function RecommendationsTab({ tenant }: { tenant: TenantData }) {
   const { recommendations } = tenant;
   const sorted = [...recommendations].sort((a, b) => b.impactPerMonth - a.impactPerMonth);
+
+  if (sorted.length === 0) {
+    return (
+      <div>
+        <h2 className="text-xs font-semibold uppercase tracking-widest text-ink-muted mb-3">
+          Weekly recommendations
+        </h2>
+        <Card>
+          <p className="text-sm text-ink-muted">Your recommendations are being prepared.</p>
+        </Card>
+      </div>
+    );
+  }
   return (
     <div>
       <h2 className="text-xs font-semibold uppercase tracking-widest text-ink-muted mb-3">

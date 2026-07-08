@@ -1,6 +1,6 @@
 "use client";
 
-import type { TenantData } from "@/lib/mockData";
+import type { TenantData } from "@/lib/types"
 import { formatCurrency, formatRatio, formatPercent } from "@/lib/format";
 import { Lock } from "@/components/ui/icons";
 import Tag from "@/components/ui/Tag";

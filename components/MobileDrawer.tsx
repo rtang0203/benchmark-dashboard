@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import type { UserRole, TenantMeta, AppUser } from "@/lib/mockData";
-import { tabAccess } from "@/lib/mockData";
+import type { UserRole, TenantMeta, AppUser } from "@/lib/types";
+import { tabAccess } from "@/lib/types";
 import type { CanvasTheme } from "@/lib/theme";
+import { logout } from "@/app/auth/actions";
 import { X, Sun, Moon, Lock } from "@/components/ui/icons";
 
 const allTabs = [
@@ -21,12 +22,10 @@ interface MobileDrawerProps {
   onSelectTab: (id: string) => void;
   role: UserRole;
   tenants: TenantMeta[];
-  tenantId: string;
+  tenantSlug: string;
   tenantName: string;
-  onTenantChange: (id: string) => void;
-  users: AppUser[];
-  activeUser: AppUser;
-  onUserChange: (id: string) => void;
+  onTenantChange: (slug: string) => void;
+  profile: AppUser;
   canvasTheme: CanvasTheme;
   onCanvasThemeChange: (t: CanvasTheme) => void;
 }
@@ -38,12 +37,10 @@ export default function MobileDrawer({
   onSelectTab,
   role,
   tenants,
-  tenantId,
+  tenantSlug,
   tenantName,
   onTenantChange,
-  users,
-  activeUser,
-  onUserChange,
+  profile,
   canvasTheme,
   onCanvasThemeChange,
 }: MobileDrawerProps) {
@@ -148,19 +145,19 @@ export default function MobileDrawer({
           </div>
 
           {/* Tenant Switcher */}
-          {activeUser.tenantId === null ? (
+          {profile.tenantId === null ? (
             <div className="mb-5">
               <label htmlFor="mobile-tenant-select" className="block text-[11px] font-medium uppercase tracking-wider text-slate-500 mb-2">
                 Practice
               </label>
               <select
                 id="mobile-tenant-select"
-                value={tenantId}
+                value={tenantSlug}
                 onChange={(e) => onTenantChange(e.target.value)}
                 className="w-full bg-slate-800 border border-slate-700 text-slate-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-accent"
               >
                 {tenants.map((t) => (
-                  <option key={t.id} value={t.id}>
+                  <option key={t.id} value={t.slug}>
                     {t.name}
                   </option>
                 ))}
@@ -173,30 +170,21 @@ export default function MobileDrawer({
             </div>
           )}
 
-          {/* User Switcher */}
-          <div className="mb-2">
-            <label htmlFor="mobile-user-select" className="block text-[11px] font-medium uppercase tracking-wider text-slate-500 mb-2">
-              User Profile
-            </label>
-            <div className="relative">
-              <select
-                id="mobile-user-select"
-                value={activeUser.id}
-                onChange={(e) => onUserChange(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 text-slate-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-accent appearance-none pr-8"
-              >
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.role.toUpperCase()})
-                  </option>
-                ))}
-              </select>
-              <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-400">
-                <svg className="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
-                  <path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z" />
-                </svg>
-              </div>
+          {/* User Profile */}
+          <div className="mb-2 space-y-3">
+            <div>
+              <span className="block text-[11px] font-medium uppercase tracking-wider text-slate-500 mb-1">User Profile</span>
+              <span className="block text-sm font-medium text-slate-300">{profile.name}</span>
+              <span className="block text-[11px] uppercase tracking-wider text-slate-500">{profile.role}</span>
             </div>
+            <form action={logout}>
+              <button
+                type="submit"
+                className="w-full bg-slate-800 border border-slate-700 text-slate-200 rounded-md px-3 py-2 text-sm font-medium hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-accent"
+              >
+                Sign out
+              </button>
+            </form>
           </div>
         </div>
       </div>
