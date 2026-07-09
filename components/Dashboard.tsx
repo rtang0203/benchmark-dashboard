@@ -3,76 +3,66 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AppUser, TenantData, TenantMeta } from "@/lib/types";
-import type { CanvasTheme } from "@/lib/theme";
+import { canAccessFeature } from "@/lib/tiers";
+import type { DashboardTabId } from "@/lib/navigation";
 import TopBar from "@/components/TopBar";
 import Sidebar from "@/components/Sidebar";
-import OverviewTab from "@/components/tabs/OverviewTab";
-import NewPatientsTab from "@/components/tabs/NewPatientsTab";
-import EquipmentTab from "@/components/tabs/EquipmentTab";
-import StaffTab from "@/components/tabs/StaffTab";
-import RecommendationsTab from "@/components/tabs/RecommendationsTab";
 import MobileDrawer from "@/components/MobileDrawer";
+import HomeTab from "@/components/tabs/HomeTab";
+import PerformanceTab from "@/components/tabs/PerformanceTab";
+import RecommendationsTab from "@/components/tabs/RecommendationsTab";
+import GoalsTab from "@/components/tabs/GoalsTab";
+import ServicesTab from "@/components/tabs/ServicesTab";
+import { BenchmarkTab, MarketIntelTab, MoneyTab, VerificationTab } from "@/components/tabs/ShellTabs";
 
-function ActiveTab({ tabId, tenant, theme }: { tabId: string; tenant: TenantData; theme: CanvasTheme }) {
+
+
+function ActiveTab({ tabId, tenant, profile }: { tabId: DashboardTabId; tenant: TenantData; profile: AppUser }) {
   switch (tabId) {
-    case "new-patients":    return <NewPatientsTab tenant={tenant} theme={theme} />;
-    case "equipment":       return <EquipmentTab tenant={tenant} />;
-    case "staff":           return <StaffTab tenant={tenant} />;
-    case "recommendations": return <RecommendationsTab tenant={tenant} />;
-    default:                return <OverviewTab tenant={tenant} theme={theme} />;
+    case "performance":
+      return <PerformanceTab tenant={tenant} showStaff={profile.role !== "staff"} />;
+    case "benchmark":
+      return <BenchmarkTab tier={tenant.tier} />;
+    case "market_intel":
+      return <MarketIntelTab tier={tenant.tier} />;
+    case "money":
+      return <MoneyTab tier={tenant.tier} />;
+    case "verification":
+      return <VerificationTab tier={tenant.tier} />;
+    case "recommendations":
+      return <RecommendationsTab tenant={tenant} />;
+    case "goals":
+      return <GoalsTab tenant={tenant} />;
+    case "services":
+      return <ServicesTab tenant={tenant} />;
+    case "home":
+    default:
+      return <HomeTab tenant={tenant} tier={tenant.tier} />;
   }
 }
 
-export default function Dashboard({
-  initialData,
-  profile,
-  tenants,
-}: {
-  initialData: TenantData;
-  profile: AppUser;
-  tenants: TenantMeta[];
-}) {
+export default function Dashboard({ initialData, profile, tenants, initialTab = "home" }: { initialData: TenantData; profile: AppUser; tenants: TenantMeta[]; initialTab?: DashboardTabId }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState("overview");
-  const [canvasTheme, setCanvasTheme] = useState<CanvasTheme>("light");
+  const [activeTab, setActiveTab] = useState<DashboardTabId>(initialTab);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
-  const onTenantChange = (slug: string) => {
-    router.push(`/?tenant=${slug}`);
+  const visibleData: TenantData = {
+    ...initialData,
+    equipment: canAccessFeature(initialData.tier, "equipment_pl") ? initialData.equipment : null,
+    staff: canAccessFeature(initialData.tier, "staff_comp") ? initialData.staff : null,
+    recommendations: canAccessFeature(initialData.tier, "recommendations") ? initialData.recommendations : null,
   };
+  const onTenantChange = (slug: string) => router.push(`/?tenant=${slug}`);
 
   return (
-    <div className="flex flex-col h-screen">
-      <TopBar
-        tenants={tenants}
-        tenantSlug={initialData.id}
-        tenantName={initialData.name}
-        onTenantChange={onTenantChange}
-        profile={profile}
-        canvasTheme={canvasTheme}
-        onCanvasThemeChange={setCanvasTheme}
-        onMenuToggle={() => setIsMobileMenuOpen(true)}
-      />
+    <div className="flex h-screen flex-col">
+      <TopBar tenants={tenants} tenantSlug={initialData.id} tenantName={initialData.name} onTenantChange={onTenantChange} profile={profile} onMenuToggle={() => setIsMobileMenuOpen(true)} />
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar activeTab={activeTab} onSelect={setActiveTab} role={profile.role} />
-        <main data-canvas={canvasTheme} className="flex-1 overflow-auto p-4 md:p-6 bg-canvas text-ink">
-          <ActiveTab tabId={activeTab} tenant={initialData} theme={canvasTheme} />
+        <Sidebar activeTab={activeTab} onSelect={setActiveTab} role={profile.role} tenantSlug={initialData.id} />
+        <main className="flex-1 overflow-auto bg-canvas text-ink">
+          <div className="p-4 md:p-6"><ActiveTab tabId={activeTab} tenant={visibleData} profile={profile} /></div>
         </main>
       </div>
-      <MobileDrawer
-        isOpen={isMobileMenuOpen}
-        onClose={() => setIsMobileMenuOpen(false)}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        role={profile.role}
-        tenants={tenants}
-        tenantSlug={initialData.id}
-        tenantName={initialData.name}
-        onTenantChange={onTenantChange}
-        profile={profile}
-        canvasTheme={canvasTheme}
-        onCanvasThemeChange={setCanvasTheme}
-      />
+      <MobileDrawer isOpen={isMobileMenuOpen} onClose={() => setIsMobileMenuOpen(false)} activeTab={activeTab} onSelectTab={setActiveTab} role={profile.role} tenants={tenants} tenantSlug={initialData.id} tenantName={initialData.name} onTenantChange={onTenantChange} profile={profile} />
     </div>
   );
 }

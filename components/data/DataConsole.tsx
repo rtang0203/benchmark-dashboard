@@ -1,0 +1,106 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Papa from "papaparse";
+import type { AppUser, DataConsoleData, TenantData } from "@/lib/types";
+import { ingestCsvAction, mapServiceAlias } from "@/app/data/actions";
+import { templates, requiredFields, type CsvTemplateId, type ImportRecordType, type ColumnMap } from "@/lib/import/templates";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_ERROR } from "@/lib/uploadLimits";
+
+const recordTypes: ImportRecordType[] = ["appointments", "transactions", "memberships"];
+
+type PreviewRow = Record<string, string>;
+
+export default function DataConsole({ tenant, data, profile }: { tenant: TenantData; data: DataConsoleData; profile: AppUser }) {
+  const [recordType, setRecordType] = useState<ImportRecordType>("appointments");
+  const [templateId, setTemplateId] = useState<CsvTemplateId>("boulevard");
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [previewRows, setPreviewRows] = useState<PreviewRow[]>([]);
+  const [columnMap, setColumnMap] = useState<ColumnMap>(templates.boulevard.columnMaps.appointments);
+  const canUpload = profile.role === "admin" || profile.role === "owner";
+
+  const fields = useMemo(() => {
+    const base = [...requiredFields[recordType]];
+    const optional = Object.keys(columnMap).filter((field) => !base.includes(field as keyof ColumnMap));
+    return Array.from(new Set([...base, ...optional])) as Array<keyof ColumnMap>;
+  }, [recordType, columnMap]);
+
+  function changeTemplate(next: CsvTemplateId, nextRecordType = recordType) {
+    setTemplateId(next);
+    setColumnMap(templates[next].columnMaps[nextRecordType]);
+  }
+
+  function changeRecordType(next: ImportRecordType) {
+    setRecordType(next);
+    setColumnMap(templates[templateId].columnMaps[next]);
+  }
+
+  async function previewFile(file: File | null) {
+    if (!file) return;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      alert(MAX_UPLOAD_ERROR);
+      return;
+    }
+    const text = await file.text();
+    const parsed = Papa.parse<PreviewRow>(text, { header: true, skipEmptyLines: true, transformHeader: (header) => header.trim() });
+    setHeaders(parsed.meta.fields ?? []);
+    setPreviewRows(parsed.data.slice(0, 5));
+  }
+
+  return (
+    <div className="space-y-6">
+      <section className="grid gap-4 md:grid-cols-3">
+        <div className="bg-card border border-line rounded-md p-4"><div className="text-[10px] uppercase tracking-wide text-ink-muted font-bold">Data current through</div><div className="mt-1 text-lg font-bold text-[#16365C]">{data.latestDataCurrentThrough ?? "No data"}</div></div>
+        <div className="bg-card border border-line rounded-md p-4"><div className="text-[10px] uppercase tracking-wide text-ink-muted font-bold">Latest import</div><div className="mt-1 text-lg font-bold text-[#16365C]">{data.latestImportFinishedAt ?? "None"}</div></div>
+        <div className="bg-card border border-line rounded-md p-4"><div className="text-[10px] uppercase tracking-wide text-ink-muted font-bold">Unmapped services</div><div className="mt-1 text-lg font-bold text-[#16365C]">{data.unmappedServices.length}</div></div>
+      </section>
+
+      <section className="bg-card border border-line rounded-md p-4">
+        <h2 className="section-title mb-3">CSV Upload</h2>
+        {canUpload ? (
+          <form action={ingestCsvAction} className="space-y-4">
+            <input type="hidden" name="tenantId" value={tenant.tenantId} />
+            <input type="hidden" name="columnMap" value={JSON.stringify(columnMap)} />
+            <div className="grid gap-3 md:grid-cols-3">
+              <label className="text-xs font-bold uppercase tracking-wide text-ink-muted">Record type<select name="recordType" value={recordType} onChange={(event) => changeRecordType(event.target.value as ImportRecordType)} className="mt-1 w-full rounded border border-line px-2 py-2 text-sm normal-case text-ink"><option value="appointments">Appointments</option><option value="transactions">Transactions</option><option value="memberships">Memberships</option></select></label>
+              <label className="text-xs font-bold uppercase tracking-wide text-ink-muted">Template<select name="templateId" value={templateId} onChange={(event) => changeTemplate(event.target.value as CsvTemplateId)} className="mt-1 w-full rounded border border-line px-2 py-2 text-sm normal-case text-ink"><option value="boulevard">Boulevard</option><option value="generic">Generic</option></select></label>
+              <label className="text-xs font-bold uppercase tracking-wide text-ink-muted">CSV file<input name="file" type="file" accept=".csv,text/csv" required onChange={(event) => previewFile(event.currentTarget.files?.[0] ?? null)} className="mt-1 block w-full text-xs normal-case text-ink-muted" /></label>
+            </div>
+
+            <div className="grid gap-2 md:grid-cols-2">
+              {fields.map((field) => (
+                <label key={field} className="text-xs text-ink-muted">{field}<select value={columnMap[field] ?? ""} onChange={(event) => setColumnMap((current) => ({ ...current, [field]: event.target.value || undefined }))} className="mt-1 w-full rounded border border-line px-2 py-1.5 text-sm text-ink"><option value="">Unmapped</option>{headers.map((header) => <option key={header} value={header}>{header}</option>)}</select></label>
+              ))}
+            </div>
+
+            {previewRows.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-xs"><thead><tr>{headers.map((header) => <th key={header} className="px-2 py-1 text-left">{header}</th>)}</tr></thead><tbody>{previewRows.map((row, index) => <tr key={index}>{headers.map((header) => <td key={header} className="border-b border-line px-2 py-1 text-ink-muted">{row[header]}</td>)}</tr>)}</tbody></table></div>}
+
+            <button className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white">Validate / Ingest</button>
+          </form>
+        ) : <p className="text-sm text-ink-muted">Owner or admin access is required to upload data. Staff can view import status only.</p>}
+      </section>
+
+      <section className="bg-card border border-line rounded-md p-4">
+        <h2 className="section-title mb-3">Import Logs</h2>
+        <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-sm"><thead><tr><th className="px-3 py-2 text-left">File</th><th className="px-3 py-2 text-left">Status</th><th className="px-3 py-2 text-right">OK</th><th className="px-3 py-2 text-right">Errors</th><th className="px-3 py-2 text-left">Finished</th></tr></thead><tbody>{data.importLogs.map((log) => <tr key={log.id} className="border-b border-line"><td className="px-3 py-2 text-ink">{log.filename}</td><td className="px-3 py-2 text-ink-muted">{log.status}</td><td className="px-3 py-2 text-right tabular-nums">{log.rowsOk}</td><td className="px-3 py-2 text-right tabular-nums">{log.rowsError}</td><td className="px-3 py-2 text-ink-muted">{log.finishedAt ?? ""}</td></tr>)}</tbody></table></div>
+      </section>
+
+      <section className="bg-card border border-line rounded-md p-4">
+        <h2 className="section-title mb-3">Error Queue</h2>
+        {data.importErrors.length ? data.importErrors.map((error) => <div key={error.id} className="border-b border-line py-2 text-sm"><div className="font-bold text-ink">Row {error.rowNumber}: {error.error}</div><pre className="mt-1 whitespace-pre-wrap text-xs text-ink-muted">{JSON.stringify(error.raw, null, 2)}</pre></div>) : <p className="text-sm text-ink-muted">No unresolved import errors.</p>}
+      </section>
+
+      <section className="bg-card border border-line rounded-md p-4">
+        <h2 className="section-title mb-3">Map Services</h2>
+        {data.unmappedServices.length ? data.unmappedServices.map((rawName) => <form key={rawName} action={mapServiceAlias} className="flex flex-col gap-2 border-b border-line py-2 sm:flex-row sm:items-center"><input type="hidden" name="tenantId" value={tenant.tenantId} /><input type="hidden" name="rawName" value={rawName} /><div className="flex-1 text-sm text-ink">{rawName}</div><select name="serviceCatalogId" className="rounded border border-line px-2 py-2 text-sm text-ink">{data.serviceCatalog.map((item) => <option key={item.id} value={item.id}>{item.category}: {item.name}</option>)}</select><button className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase text-white">Map</button></form>) : <p className="text-sm text-ink-muted">All imported service names are mapped.</p>}
+      </section>
+
+      <section className="grid gap-4 md:grid-cols-2">
+        <div className="bg-card border border-line rounded-md p-4"><h2 className="section-title mb-3">Who Can See What</h2><ul className="space-y-2 text-sm text-ink-muted"><li><b className="text-ink">Owner:</b> Own tenant data, upload controls, service requests.</li><li><b className="text-ink">Staff:</b> Read-only operational data, no upload controls, no comp data.</li><li><b className="text-ink">Benchmark Admin:</b> All tenants and internal authoring tools.</li><li><b className="text-ink">Current tier:</b> {tenant.tier}</li></ul></div>
+        <div className="bg-card border border-line rounded-md p-4"><h2 className="section-title mb-3">Privacy Center</h2><p className="text-sm text-ink-muted">Patient identifiers are hashed per tenant. Names, DOBs, email, phone, and address are not persisted.</p></div>
+      </section>
+
+      <section className="bg-card border border-line rounded-md p-4"><h2 className="section-title mb-3">Export Center</h2><div className="flex flex-wrap gap-2">{recordTypes.map((type) => <a key={type} href={`/data/export?type=${type}&tenant=${tenant.id}`} className="rounded border border-line px-3 py-2 text-sm text-[#1C4E80]">Export {type}</a>)}</div></section>
+    </div>
+  );
+}

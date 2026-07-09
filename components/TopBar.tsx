@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import type { TenantMeta, AppUser } from "@/lib/types";
-import type { CanvasTheme } from "@/lib/theme";
 import { logout } from "@/app/auth/actions";
-import { ChevronDown, Sun, Moon, Menu } from "@/components/ui/icons";
+import { ChevronDown, Menu } from "@/components/ui/icons";
 
 interface Props {
   tenants: TenantMeta[];
@@ -12,42 +12,21 @@ interface Props {
   tenantName: string;
   onTenantChange: (slug: string) => void;
   profile: AppUser;
-  canvasTheme: CanvasTheme;
-  onCanvasThemeChange: (t: CanvasTheme) => void;
   onMenuToggle?: () => void;
 }
 
-function Dropdown({
-  label,
-  children,
-  buttonClass,
-}: {
-  label: React.ReactNode;
-  children: (close: () => void) => React.ReactNode;
-  buttonClass?: string;
-}) {
+function Dropdown({ label, children }: { label: React.ReactNode; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        className={`flex items-center gap-1.5 text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-0 ${buttonClass ?? ""}`}
-      >
+      <button onClick={() => setOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-3 py-1.5 text-[12px] text-white hover:bg-white/10">
         {label}
-        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+        <ChevronDown className="h-3 w-3" />
       </button>
       {open && (
         <>
-          {/* Backdrop to close on outside click */}
-          <button
-            className="fixed inset-0 z-10 cursor-default"
-            onClick={() => setOpen(false)}
-            aria-label="Close menu"
-            tabIndex={-1}
-          />
-          <div className="absolute right-0 mt-1 w-56 bg-slate-800 border border-slate-700 rounded-sm z-20 py-1">
+          <button aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-20 mt-2 min-w-56 rounded-md border border-line bg-white p-1 text-ink shadow-lg">
             {children(() => setOpen(false))}
           </div>
         </>
@@ -56,98 +35,52 @@ function Dropdown({
   );
 }
 
-export default function TopBar({ tenants, tenantSlug, tenantName, onTenantChange, profile, canvasTheme, onCanvasThemeChange, onMenuToggle }: Props) {
-
+export default function TopBar({ tenants, tenantSlug, tenantName, onTenantChange, profile, onMenuToggle }: Props) {
   return (
-    <header className="h-14 shrink-0 flex items-center justify-between px-5 border-b border-slate-800 bg-slate-900">
-      {/* Brand */}
+    <header className="h-14 shrink-0 flex items-center justify-between px-5 border-b border-white/10 bg-[#0F2540]">
       <div className="flex items-center gap-3">
-        {onMenuToggle && (
-          <button
-            onClick={onMenuToggle}
-            className="md:hidden p-1 rounded-sm text-slate-400 hover:text-slate-200 hover:bg-slate-800 focus:outline-none focus:ring-1 focus:ring-accent"
-            aria-label="Open menu"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-        )}
-        <div className="flex items-center gap-2.5">
-          <div className="h-5 w-5 bg-accent rounded-sm" />
-          <span className="font-semibold tracking-tight text-slate-100">Benchmark</span>
+        <button type="button" onClick={onMenuToggle} className="md:hidden text-white/80 hover:text-white" aria-label="Open menu">
+          <Menu className="h-5 w-5" />
+        </button>
+        <div className="h-7 w-7 rounded bg-accent" />
+        <div>
+          <div className="text-sm font-semibold tracking-wide text-white">Benchmark</div>
+          <div className="text-[11px] text-white/55">Practice intelligence</div>
         </div>
       </div>
 
-      {/* Right side */}
       <div className="hidden md:flex items-center gap-4">
-        {/* Theme toggle (chrome, not canvas tokens) */}
-        <div className="flex items-center rounded-sm border border-slate-700 overflow-hidden" role="group" aria-label="Canvas theme">
-          <button
-            type="button"
-            onClick={() => onCanvasThemeChange("light")}
-            aria-pressed={canvasTheme === "light"}
-            className={`flex items-center gap-1 px-2 py-1 text-[11px] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${canvasTheme === "light" ? "bg-slate-700 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}
-          >
-            <Sun className="h-3.5 w-3.5" /> Light
-          </button>
-          <button
-            type="button"
-            onClick={() => onCanvasThemeChange("dark")}
-            aria-pressed={canvasTheme === "dark"}
-            className={`flex items-center gap-1 px-2 py-1 text-[11px] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${canvasTheme === "dark" ? "bg-slate-700 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}
-          >
-            <Moon className="h-3.5 w-3.5" /> Dark
-          </button>
-        </div>
+        <Dropdown label={tenantName}>
+          {(close) => (
+            <div>
+              {profile.role === "admin" ? tenants.map((tenant) => (
+                <button key={tenant.id} onClick={() => { onTenantChange(tenant.slug); close(); }} className={`block w-full text-left rounded px-3 py-2 text-sm hover:bg-row-hover ${tenant.slug === tenantSlug ? "font-semibold text-[#16365C]" : "text-ink"}`}>
+                  {tenant.name}
+                </button>
+              )) : (
+                <div className="px-3 py-2 text-sm text-ink-muted">{tenantName}</div>
+              )}
+            </div>
+          )}
+        </Dropdown>
 
-        <div className="h-5 w-px bg-slate-700" />
-
-        {/* Tenant switcher: admin sees dropdown, staff/owner sees static label */}
-        {profile.tenantId === null ? (
-          <Dropdown
-            label={<span className="text-slate-200">{tenantName}</span>}
-          >
-            {(close) => (
-              <>
-                {tenants.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => { onTenantChange(t.slug); close(); }}
-                    className={`w-full text-left px-3 py-1.5 text-sm hover:bg-slate-700/50 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-0 ${
-                      t.slug === tenantSlug ? "text-accent" : "text-slate-300"
-                    }`}
-                  >
-                    {t.name}
-                  </button>
-                ))}
-              </>
-            )}
-          </Dropdown>
-        ) : (
-          <span className="text-sm text-slate-200">{tenantName}</span>
-        )}
-
-        {/* Divider */}
-        <div className="h-5 w-px bg-slate-700" />
-
-        {/* User switcher */}
-        <Dropdown
-          label={
-            <span className="flex items-center gap-2">
-              <span className="h-7 w-7 rounded-full bg-slate-700 text-xs grid place-items-center text-slate-300">{profile.initials}</span>
-              <span className="text-slate-300">{profile.name}</span>
-              <span className="text-[11px] uppercase tracking-wider text-slate-500">{profile.role}</span>
-            </span>
-          }
-        >
+        <Dropdown label={<span>{profile.initials}</span>}>
           {() => (
-            <form action={logout}>
-              <button
-                type="submit"
-                className="w-full text-left px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-700/50 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-0"
-              >
-                Sign out
-              </button>
-            </form>
+            <div className="space-y-1">
+              <div className="px-3 py-2 border-b border-line">
+                <div className="text-sm font-medium text-ink">{profile.name}</div>
+                <div className="text-[11px] uppercase tracking-wide text-ink-muted">{profile.role}</div>
+              </div>
+              {profile.role === "admin" && (
+                <>
+                  <Link href={`/admin/recs?tenant=${tenantSlug}`} className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Recommendation admin</Link>
+                  <Link href="/admin/requests" className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Request admin</Link>
+                </>
+              )}
+              <form action={logout}>
+                <button type="submit" className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-row-hover">Sign out</button>
+              </form>
+            </div>
           )}
         </Dropdown>
       </div>

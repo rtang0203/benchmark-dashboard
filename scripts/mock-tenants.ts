@@ -1,16 +1,16 @@
-import type { TenantData, TenantMeta } from "../lib/types";
+import type { TenantMeta } from "../lib/types";
 
 export const tenants: TenantMeta[] = [
-  { id: "lumiere",  slug: "lumiere",  name: "Lumière Aesthetics" },
-  { id: "glow",     slug: "glow",     name: "Glow Medical Spa" },
-  { id: "radiance", slug: "radiance", name: "Radiance MedSpa" },
+  { id: "lumiere",  slug: "lumiere",  name: "Lumière Aesthetics", tier: "clarity" },
+  { id: "glow",     slug: "glow",     name: "Glow Medical Spa", tier: "voice" },
+  { id: "radiance", slug: "radiance", name: "Radiance MedSpa", tier: "freedom" },
 ];
 
 // ---------------------------------------------------------------------------
 // Mock data keyed by tenant id
 // ---------------------------------------------------------------------------
 
-export const mockData: Record<string, TenantData> = {
+export const mockData: Record<string, Record<string, unknown>> = {
 
   // =========================================================================
   // TENANT 1: Lumière Aesthetics (flagship, densest data)

@@ -2,7 +2,22 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { createClient } from "@supabase/supabase-js";
+import { randomUUID } from "crypto";
 import { mockData, tenants } from "./mock-tenants";
+
+type SeedTenantData = {
+  kpis: { dataCurrentThrough: string; weekRevenue: number; weekRevenueDeltaPct: number; mtdRevenue: number; activePatients: number };
+  revenueByWeek: Array<{ revenue: number }>;
+  newPatientsByWeek: Array<{ count: number }>;
+  newPatients: { newPatients: number; returningPatients: number; newRevenue: number; returningRevenue: number };
+  appointments: { totalBooked: number; completed: number; noShow: number; cancelled: number; rebooked: number; avgTicket: number };
+  memberships: { activeMembers: number; mrr: number };
+  retention: { cohortSize: number; returned: number };
+  services: Array<{ category: string; revenue: number }>;
+  equipment: Array<{ name: string; monthlyPayment: number; payoffBalance: number; utilizationPct: number; revenueGenerated: number; netContribution: number }>;
+  staff: Array<{ name: string; role: string; revenueProduced: number; baseComp: number; incentive: number; flagged?: boolean }>;
+  recommendations: Array<{ title: string; detail: string; category: string; impactPerMonth: number }>;
+};
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const secretKey = process.env.SUPABASE_SECRET_KEY;
@@ -22,15 +37,15 @@ function failIfError(error: { message: string } | null, context: string) {
   }
 }
 
-async function seedTenant(slug: string, name: string) {
-  const tenantData = mockData[slug];
+async function seedTenant(slug: string, name: string, tier: string) {
+  const tenantData = mockData[slug] as SeedTenantData | undefined;
   if (!tenantData) {
     throw new Error(`No mock data found for tenant ${slug}.`);
   }
 
   const tenantResult = await supabase
     .from("tenants")
-    .upsert({ slug, name }, { onConflict: "slug" })
+    .upsert({ slug, name, tier }, { onConflict: "slug" })
     .select("id")
     .single();
   failIfError(tenantResult.error, `upsert tenant ${slug}`);
@@ -39,6 +54,19 @@ async function seedTenant(slug: string, name: string) {
   }
 
   const tenantId = tenantResult.data.id as string;
+
+  const secretResult = await supabase
+    .from("tenant_secrets")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .maybeSingle();
+  failIfError(secretResult.error, `read tenant secret ${slug}`);
+  if (!secretResult.data) {
+    const insertSecret = await supabase
+      .from("tenant_secrets")
+      .insert({ tenant_id: tenantId, patient_salt: randomUUID() });
+    failIfError(insertSecret.error, `insert tenant secret ${slug}`);
+  }
   const period = `${tenantData.kpis.dataCurrentThrough.slice(0, 7)}-01`;
 
   const summaryResult = await supabase.from("monthly_summaries").upsert(
@@ -129,6 +157,7 @@ async function seedTenant(slug: string, name: string) {
   const deleteRecommendations = await supabase.from("recommendations").delete().eq("tenant_id", tenantId);
   failIfError(deleteRecommendations.error, `delete recommendations ${slug}`);
 
+  const publishedAt = new Date().toISOString();
   const recommendationResult = await supabase.from("recommendations").insert(
     tenantData.recommendations.map((row) => ({
       tenant_id: tenantId,
@@ -136,7 +165,10 @@ async function seedTenant(slug: string, name: string) {
       detail: row.detail,
       category: row.category,
       impact_per_month: row.impactPerMonth,
-      status: "active",
+      impact_note: null,
+      effort: "med",
+      status: "new",
+      published_at: publishedAt,
     }))
   );
   failIfError(recommendationResult.error, `insert recommendations ${slug}`);
@@ -146,9 +178,7 @@ async function seedTenant(slug: string, name: string) {
 
 async function main() {
   try {
-    for (const tenant of tenants) {
-      await seedTenant(tenant.slug, tenant.name);
-    }
+    await Promise.all(tenants.map((tenant) => seedTenant(tenant.slug, tenant.name, tenant.tier)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

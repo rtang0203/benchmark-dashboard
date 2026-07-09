@@ -1,11 +1,12 @@
 import { logout } from "@/app/auth/actions";
 import Dashboard from "@/components/Dashboard";
 import { getCurrentProfile, getTenantData, getTenantsForUser } from "@/lib/data";
+import { dashboardNavItems, type DashboardTabId } from "@/lib/navigation";
 
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ tenant?: string }>;
+  searchParams: Promise<{ tenant?: string; tab?: string }>;
 }) {
   const profile = await getCurrentProfile();
 
@@ -25,15 +26,16 @@ export default async function Page({
   }
 
   const tenants = await getTenantsForUser();
-  const { tenant: requestedTenant } = await searchParams;
+  const { tenant: requestedTenant, tab: requestedTab } = await searchParams;
   const targetId =
     profile.tenantId ??
     tenants.find((tenant) => tenant.slug === requestedTenant)?.id ??
     tenants[0]?.id;
+  const initialTab: DashboardTabId = dashboardNavItems.some((item) => item.id === requestedTab && !item.href) ? (requestedTab as DashboardTabId) : "home";
 
   if (!targetId) {
     return (
-      <main data-canvas="light" className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
+      <main className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
         <div className="bg-card border border-line rounded-md p-6 text-sm text-ink-muted">
           No data yet for this practice.
         </div>
@@ -41,11 +43,11 @@ export default async function Page({
     );
   }
 
-  const data = await getTenantData(targetId);
+  const data = await getTenantData(targetId, profile);
 
   if (!data) {
     return (
-      <main data-canvas="light" className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
+      <main className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
         <div className="bg-card border border-line rounded-md p-6 text-sm text-ink-muted">
           No data yet for this practice.
         </div>
@@ -53,5 +55,5 @@ export default async function Page({
     );
   }
 
-  return <Dashboard initialData={data} profile={profile} tenants={tenants} />;
+  return <Dashboard key={data.tenantId} initialData={data} profile={profile} tenants={tenants} initialTab={initialTab} />;
 }

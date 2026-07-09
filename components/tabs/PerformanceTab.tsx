@@ -1,0 +1,53 @@
+"use client";
+
+import type { TenantData } from "@/lib/types";
+import OverviewTab from "@/components/tabs/OverviewTab";
+import NewPatientsTab from "@/components/tabs/NewPatientsTab";
+import EquipmentTab from "@/components/tabs/EquipmentTab";
+import StaffTab from "@/components/tabs/StaffTab";
+import LockedVeil from "@/components/ui/LockedVeil";
+
+function FakeTable({ title }: { title: string }) {
+  return (
+    <div className="bg-card p-4">
+      <h3 className="text-xs font-bold uppercase tracking-wide text-ink-muted mb-3">{title}</h3>
+      <div className="space-y-2">
+        {[1, 2, 3].map((i) => <div key={i} className="h-8 rounded bg-row-hover" />)}
+      </div>
+    </div>
+  );
+}
+
+export default function PerformanceTab({ tenant, showStaff }: { tenant: TenantData; showStaff: boolean }) {
+  const equipmentSummary = tenant.lockedSummaries.equipment_pl;
+  const staffSummary = tenant.lockedSummaries.staff_comp;
+
+  return (
+    <div className="space-y-8">
+      <section>
+        <h2 className="section-title mb-3">Overview</h2>
+        <OverviewTab tenant={tenant} />
+      </section>
+      <section>
+        <h2 className="section-title mb-3">New Patients</h2>
+        <NewPatientsTab tenant={tenant} />
+      </section>
+      <section>
+        {tenant.equipment ? <EquipmentTab tenant={{ ...tenant, equipment: tenant.equipment }} /> : (
+          <LockedVeil requiredTier={equipmentSummary?.requiredTier ?? "clarity"} amount={equipmentSummary?.amount ?? 0} label={equipmentSummary?.label ?? "Equipment drag found"}>
+            <FakeTable title="Equipment P&L" />
+          </LockedVeil>
+        )}
+      </section>
+      {showStaff && (
+        <section>
+          {tenant.staff ? <StaffTab tenant={{ ...tenant, staff: tenant.staff }} /> : (
+            <LockedVeil requiredTier={staffSummary?.requiredTier ?? "clarity"} amount={staffSummary?.amount ?? 0} label={staffSummary?.label ?? "Comp opportunity"}>
+              <FakeTable title="Staff & Comp" />
+            </LockedVeil>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,5 @@
+Client ID,Appointment Start,Status,Staff Name,Service Name,Source,Duration Minutes,Appointment ID
+patient-a,2026-07-06T10:00:00Z,completed,Avery Stone,Botox,Derm referral,30,appt-1
+patient-b,2026-07-07T10:00:00Z,completed,Avery Stone,Facial,Google,45,appt-2
+patient-c,2026-07-08T10:00:00Z,no show,Avery Stone,Botox,Instagram,30,appt-3
+patient-d,2026-07-09T10:00:00Z,cancelled,Avery Stone,Facial,Instagram,45,appt-4

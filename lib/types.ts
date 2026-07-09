@@ -1,106 +1,168 @@
+import type { FeatureKey, Tier } from "@/lib/tiers";
+
+export type { FeatureKey, Tier } from "@/lib/tiers";
+
 export interface WeekPoint {
-  week: string;   // "W1" .. "W12"
+  week: string;
   revenue: number;
 }
 
 export interface NewPatientWeek {
-  week: string;   // "W1" .. "W12"
+  week: string;
   count: number;
 }
 
 export interface Kpis {
   weekRevenue: number;
-  weekRevenueDeltaPct: number;   // vs last week; signed, one decimal (e.g. 6.2, -2.8)
+  weekRevenueDeltaPct: number;
   mtdRevenue: number;
   activePatients: number;
-  dataCurrentThrough: string;    // ISO date "2026-06-26"
+  dataCurrentThrough: string;
 }
 
 export interface NewPatientsSummary {
   thisMonth: number;
-  newPatients: number;           // this month count (=== thisMonth)
-  returningPatients: number;     // this month
-  newRevenue: number;            // REAL DERIVATION: revenue attributed to new patients this month
-  returningRevenue: number;      // REAL DERIVATION: revenue attributed to returning patients (newRevenue + returningRevenue ~ R_month)
+  newPatients: number;
+  returningPatients: number;
+  newRevenue: number;
+  returningRevenue: number;
 }
 
 export interface ServiceCategoryRevenue {
   category: string;
-  revenue: number;   // monthly revenue for this service category
+  revenue: number;
 }
 
 export interface AppointmentStats {
   totalBooked: number;
-  completed: number;       // === totalBooked - noShow - cancelled
+  completed: number;
   noShow: number;
   cancelled: number;
-  rebooked: number;        // completed appts with a follow-up booked
-  avgTicket: number;       // SEEDED ESTIMATE: completed x avgTicket ~ R_month
+  rebooked: number;
+  avgTicket: number;
 }
 
 export interface Memberships {
   activeMembers: number;
-  mrr: number;             // monthly recurring revenue
+  mrr: number;
 }
 
 export interface RetentionCohort {
-  cohortSize: number;      // new patients acquired ~90 days ago
-  returned: number;        // of those, how many have returned since
+  cohortSize: number;
+  returned: number;
 }
 
 export interface EquipmentRow {
   name: string;
-  monthlyPayment: number;        // lease payment per month
-  payoffBalance: number;         // remaining balance
-  utilizationPct: number;        // 0 to 100
-  revenueGenerated: number;      // monthly revenue attributed to this machine
-  netContribution: number;       // AUTHORED: revenueGenerated - monthlyPayment - operating costs. Can be negative.
+  monthlyPayment: number;
+  payoffBalance: number;
+  utilizationPct: number;
+  revenueGenerated: number;
+  netContribution: number;
 }
 
 export interface StaffRow {
   name: string;
   role: string;
-  revenueProduced: number;       // monthly
-  baseComp: number;              // monthly
-  incentive: number;             // monthly (totalComp & productivity computed in component)
-  flagged?: boolean;             // comp high relative to revenue
+  revenueProduced: number;
+  baseComp: number;
+  incentive: number;
+  flagged?: boolean;
 }
 
 export type RecommendationCategory = "Equipment" | "Staff" | "Retention" | "Revenue" | "Marketing";
+export type RecommendationStatus = "draft" | "new" | "accepted" | "in_progress" | "done" | "measured" | "dismissed" | "snoozed";
+export type RecommendationEffort = "low" | "med" | "high";
 
 export interface Recommendation {
   id: string;
-  title: string;                 // short heading
-  detail: string;                // one sentence, no em dashes
+  title: string;
+  detail: string;
   category: RecommendationCategory;
-  impactPerMonth: number;        // SEEDED ESTIMATE: dollars/mo at stake; drives sort + impact tag
+  impactPerMonth: number | null;
+  impactNote: string | null;
+  effort: RecommendationEffort;
+  status: RecommendationStatus;
+  evidence: unknown | null;
+  mappedAction: string | null;
+  snoozedUntil: string | null;
+}
+
+export interface ServiceCatalogItem {
+  id: string;
+  serviceKey: string;
+  category: "GROW" | "RUN" | "MONEY" | "EXIT";
+  name: string;
+  description: string;
+}
+
+export interface ServiceCatalogEntry {
+  id: string;
+  category: string;
+  name: string;
+}
+
+export interface ImportLogRow {
+  id: string;
+  filename: string;
+  template: string;
+  rowsTotal: number;
+  rowsOk: number;
+  rowsError: number;
+  status: "processing" | "complete" | "failed";
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface ImportErrorRow {
+  id: string;
+  rowNumber: number;
+  raw: Record<string, unknown>;
+  error: string;
+  resolved: boolean;
+}
+
+export interface DataConsoleData {
+  importLogs: ImportLogRow[];
+  importErrors: ImportErrorRow[];
+  unmappedServices: string[];
+  serviceCatalog: ServiceCatalogEntry[];
+  latestImportFinishedAt: string | null;
+  latestDataCurrentThrough: string | null;
+}
+
+export interface ExitIntentRow {
+  intent: "no" | "maybe_3_5yr" | "yes_24mo";
+  setAt: string;
 }
 
 export interface TenantData {
+  tenantId: string;
   id: string;
   name: string;
+  tier: Tier;
   kpis: Kpis;
-  revenueByWeek: WeekPoint[];         // 12 entries W1..W12
+  revenueByWeek: WeekPoint[];
   newPatients: NewPatientsSummary;
-  newPatientsByWeek: NewPatientWeek[]; // 12 entries
-  equipment: EquipmentRow[];           // 5 to 6 rows
-  staff: StaffRow[];                   // 4 to 5 rows
-  recommendations: Recommendation[];   // 4 to 5
-  services: ServiceCategoryRevenue[];  // sums to ~R_month
+  newPatientsByWeek: NewPatientWeek[];
+  equipment: EquipmentRow[] | null;
+  staff: StaffRow[] | null;
+  recommendations: Recommendation[] | null;
+  services: ServiceCategoryRevenue[];
   appointments: AppointmentStats;
   memberships: Memberships;
   retention: RetentionCohort;
+  lockedSummaries: Partial<Record<FeatureKey, { amount: number; label: string; requiredTier: Tier }>>;
+  serviceCatalogItems: ServiceCatalogItem[];
+  exitIntent: ExitIntentRow | null;
 }
 
 export interface TenantMeta {
   id: string;
   slug: string;
   name: string;
+  tier: Tier;
 }
-
-// ---------------------------------------------------------------------------
-// User roles & access control
-// ---------------------------------------------------------------------------
 
 export type UserRole = "staff" | "owner" | "admin";
 
@@ -109,13 +171,5 @@ export interface AppUser {
   name: string;
   initials: string;
   role: UserRole;
-  tenantId: string | null;  // tenant uuid; null = admin (can view all tenants)
+  tenantId: string | null;
 }
-
-/** Which tabs each role can access. Staff cannot see Staff & Comp. */
-export const tabAccess: Record<UserRole, readonly string[]> = {
-  staff: ["overview", "new-patients", "equipment", "recommendations"],
-  owner: ["overview", "new-patients", "equipment", "staff", "recommendations"],
-  admin: ["overview", "new-patients", "equipment", "staff", "recommendations"],
-};
-

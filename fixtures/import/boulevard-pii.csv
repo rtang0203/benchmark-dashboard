@@ -1,0 +1,2 @@
+patient_name,Appointment Start,Status,Staff Name,Service Name,Source,Duration Minutes,Appointment ID
+Jane Example,2026-07-06T10:00:00Z,completed,Avery Stone,Botox,Google,30,pii-appt-1

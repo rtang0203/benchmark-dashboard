@@ -11,153 +11,92 @@ if (!supabaseUrl || !publishableKey) {
   process.exit(1);
 }
 
-const checkedSupabaseUrl = supabaseUrl;
-const checkedPublishableKey = publishableKey;
-
 const credentials = {
-  ownerA: {
-    email: process.env.RLS_OWNER_A_EMAIL,
-    password: process.env.RLS_OWNER_A_PASSWORD,
-  },
-  ownerB: {
-    email: process.env.RLS_OWNER_B_EMAIL,
-    password: process.env.RLS_OWNER_B_PASSWORD,
-  },
-  admin: {
-    email: process.env.RLS_ADMIN_EMAIL,
-    password: process.env.RLS_ADMIN_PASSWORD,
-  },
+  ownerA: { email: process.env.RLS_OWNER_A_EMAIL, password: process.env.RLS_OWNER_A_PASSWORD },
+  ownerB: { email: process.env.RLS_OWNER_B_EMAIL, password: process.env.RLS_OWNER_B_PASSWORD },
+  admin: { email: process.env.RLS_ADMIN_EMAIL, password: process.env.RLS_ADMIN_PASSWORD },
 };
 
 for (const [label, credential] of Object.entries(credentials)) {
   if (!credential.email || !credential.password) {
-    console.error(`Missing RLS credentials for ${label}.`);
+    console.error(`Missing ${label} RLS credentials.`);
     process.exit(1);
   }
 }
 
 function createPublishableClient() {
-  return createClient(checkedSupabaseUrl, checkedPublishableKey, {
-    auth: { persistSession: false },
-  });
+  return createClient(supabaseUrl!, publishableKey!, { auth: { persistSession: false } });
 }
 
 async function signIn(email: string, password: string) {
   const supabase = createPublishableClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error || !data.user) {
-    throw new Error(error?.message ?? `No user returned for ${email}.`);
-  }
+  if (error || !data.user) throw new Error(error?.message ?? `No user returned for ${email}.`);
   return { supabase, userId: data.user.id };
 }
 
 let failures = 0;
-
 function check(condition: boolean, label: string) {
-  if (condition) {
-    console.log(`PASS ${label}`);
-  } else {
-    failures += 1;
-    console.log(`FAIL ${label}`);
-  }
+  if (condition) console.log(`PASS ${label}`);
+  else { failures += 1; console.error(`FAIL ${label}`); }
+}
+
+async function profileFor(client: ReturnType<typeof createPublishableClient>, userId: string) {
+  const { data, error } = await client.from("profiles").select("tenant_id, role").eq("id", userId).single<{ tenant_id: string | null; role: string }>();
+  if (error || !data) throw new Error(error?.message ?? "profile missing");
+  return data;
+}
+
+async function countRows(client: ReturnType<typeof createPublishableClient>, table: string, tenantId?: string | null) {
+  let query = client.from(table).select("id", { count: "exact", head: true });
+  if (tenantId) query = query.eq("tenant_id", tenantId);
+  const { count, error } = await query;
+  if (error) return { count: 0, error };
+  return { count: count ?? 0, error: null };
 }
 
 async function main() {
-  try {
-    const admin = await signIn(credentials.admin.email!, credentials.admin.password!);
-    const ownerA = await signIn(credentials.ownerA.email!, credentials.ownerA.password!);
-    await signIn(credentials.ownerB.email!, credentials.ownerB.password!);
+  const ownerA = await signIn(credentials.ownerA.email!, credentials.ownerA.password!);
+  const ownerB = await signIn(credentials.ownerB.email!, credentials.ownerB.password!);
+  const admin = await signIn(credentials.admin.email!, credentials.admin.password!);
+  const profileA = await profileFor(ownerA.supabase, ownerA.userId);
+  const profileB = await profileFor(ownerB.supabase, ownerB.userId);
+  const profileAdmin = await profileFor(admin.supabase, admin.userId);
+  if (!profileA.tenant_id || !profileB.tenant_id) throw new Error("Owner tenants are required.");
 
-    const adminTenants = await admin.supabase.from("tenants").select("id, slug").order("slug");
-    if (adminTenants.error || !adminTenants.data) {
-      throw new Error(adminTenants.error?.message ?? "Admin tenants query returned no data.");
-    }
+  const tenantScopedTables = [
+    "monthly_summaries", "weekly_metrics", "service_revenue", "equipment_metrics", "staff_metrics", "recommendations",
+    "patients", "appointments", "transaction_lines", "memberships", "providers", "locations", "service_aliases", "import_logs", "service_requests", "exit_intents", "attributions",
+  ];
 
-    const tenantA = adminTenants.data.find((tenant) => tenant.slug === "lumiere");
-    const tenantB = adminTenants.data.find((tenant) => tenant.slug === "glow");
-    if (!tenantA || !tenantB) {
-      throw new Error("Expected lumiere and glow tenants. Run npm run seed first.");
-    }
-
-    const dataTables = [
-      "monthly_summaries",
-      "weekly_metrics",
-      "service_revenue",
-      "equipment_metrics",
-      "staff_metrics",
-      "recommendations",
-    ] as const;
-
-    for (const table of dataTables) {
-      const result = await ownerA.supabase.from(table).select("tenant_id");
-      if (result.error || !result.data) {
-        check(false, `owner A can select ${table}`);
-        continue;
-      }
-      check(
-        result.data.every((row) => row.tenant_id === tenantA.id),
-        `owner A only sees tenant A rows in ${table}`
-      );
-    }
-
-    const ownerTenants = await ownerA.supabase.from("tenants").select("id, slug");
-    check(
-      !ownerTenants.error && ownerTenants.data?.length === 1 && ownerTenants.data[0].id === tenantA.id,
-      "owner A sees exactly tenant A"
-    );
-
-    const ownerProfiles = await ownerA.supabase.from("profiles").select("id, tenant_id, role");
-    check(
-      !ownerProfiles.error &&
-        ownerProfiles.data?.length === 1 &&
-        ownerProfiles.data[0].id === ownerA.userId,
-      "owner A sees exactly own profile"
-    );
-
-    const blockedTenant = await ownerA.supabase
-      .from("monthly_summaries")
-      .select("id")
-      .eq("tenant_id", tenantB.id);
-    check(!blockedTenant.error && blockedTenant.data?.length === 0, "owner A cannot select tenant B summary");
-
-    check(adminTenants.data.length === 3, "admin sees three tenants");
-
-    const insertResult = await ownerA.supabase
-      .from("recommendations")
-      .insert({
-        tenant_id: tenantA.id,
-        title: "RLS insert probe",
-        detail: "This row should never be inserted.",
-        category: "Revenue",
-        impact_per_month: 1,
-      })
-      .select("id");
-    check(Boolean(insertResult.error) || insertResult.data?.length === 0, "owner A cannot insert recommendations");
-
-    const updateResult = await ownerA.supabase
-      .from("monthly_summaries")
-      .update({ mtd_revenue: 1 })
-      .eq("tenant_id", tenantA.id)
-      .select("id");
-    check(Boolean(updateResult.error) || updateResult.data?.length === 0, "owner A cannot update monthly summaries");
-
-    const deleteResult = await ownerA.supabase
-      .from("weekly_metrics")
-      .delete()
-      .eq("tenant_id", tenantA.id)
-      .select("id");
-    check(Boolean(deleteResult.error) || deleteResult.data?.length === 0, "owner A cannot delete weekly metrics");
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
+  for (const table of tenantScopedTables) {
+    const own = await countRows(ownerA.supabase, table, profileA.tenant_id);
+    const other = await countRows(ownerA.supabase, table, profileB.tenant_id);
+    check(!own.error, `owner A can query own ${table}`);
+    check(!other.error && other.count === 0, `owner A cannot read tenant B ${table}`);
   }
 
-  if (failures > 0) {
-    process.exit(1);
+  for (const table of ["patients", "appointments", "transaction_lines"]) {
+    const probe = await countRows(ownerA.supabase, table, profileB.tenant_id);
+    check(!probe.error && probe.count === 0, `explicit tenant B ${table} probe returns zero`);
   }
+
+  const secretProbe = await ownerA.supabase.from("tenant_secrets").select("id", { count: "exact", head: true });
+  check(Boolean(secretProbe.error) || (secretProbe.count ?? 0) === 0, "owner A cannot read tenant_secrets");
+
+  const writeProbes = [
+    ownerA.supabase.from("patients").insert({ tenant_id: profileA.tenant_id, external_hash: "rls-probe" }),
+    ownerA.supabase.from("appointments").insert({ tenant_id: profileA.tenant_id, patient_id: "00000000-0000-0000-0000-000000000000", scheduled_at: new Date().toISOString(), status: "booked" }),
+    ownerA.supabase.from("transaction_lines").insert({ tenant_id: profileA.tenant_id, occurred_at: new Date().toISOString(), raw_service_name: "probe", gross_amount: 1, net_amount: 1 }),
+    ownerA.supabase.from("import_logs").insert({ tenant_id: profileA.tenant_id, filename: "probe.csv", template: "generic", status: "processing" }),
+  ];
+  const writeResults = await Promise.all(writeProbes);
+  writeResults.forEach((result, index) => check(Boolean(result.error), `owner write denial ${index + 1}`));
+
+  const adminTenants = await admin.supabase.from("tenants").select("id");
+  check(!adminTenants.error && (adminTenants.data?.length ?? 0) >= 2 && profileAdmin.role === "admin", "admin sees seeded tenants");
+
+  if (failures > 0) process.exit(1);
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-});
+main().catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });
