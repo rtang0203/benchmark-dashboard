@@ -46,3 +46,5 @@ next-env.d.ts
 MEMORY.md
 ERRORS.md
 TODO.md
+/raw_data
+

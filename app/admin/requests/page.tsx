@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { assertAdmin, getAdminServiceRequests, getCurrentProfile } from "@/lib/data";
 import { updateServiceRequestStatus } from "@/app/admin/requests/actions";
@@ -11,7 +12,7 @@ export default async function AdminRequestsPage() {
   return (
     <main className="min-h-screen bg-canvas p-6 text-ink">
       <div className="mx-auto max-w-6xl space-y-6">
-        <h1 className="text-xl font-bold text-[#16365C]">Service Requests</h1>
+        <header className="flex items-center justify-between"><h1 className="text-xl font-bold text-[#16365C]">Service Requests</h1><div className="flex gap-3 text-sm text-[#1C4E80]"><Link href="/admin">Admin home</Link><Link href="/">Dashboard</Link></div></header>
         <div className="space-y-4">
           {requests.map((request) => {
             const attachmentPath = typeof request.context.attachmentPath === "string" ? request.context.attachmentPath : null;

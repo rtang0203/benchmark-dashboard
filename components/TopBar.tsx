@@ -73,6 +73,8 @@ export default function TopBar({ tenants, tenantSlug, tenantName, onTenantChange
               </div>
               {profile.role === "admin" && (
                 <>
+                  <Link href="/admin" className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Admin home</Link>
+                  <Link href="/admin/tenants" className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Practice admin</Link>
                   <Link href={`/admin/recs?tenant=${tenantSlug}`} className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Recommendation admin</Link>
                   <Link href="/admin/requests" className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Request admin</Link>
                 </>

@@ -1,22 +1,28 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useFormStatus } from "react-dom";
 import Papa from "papaparse";
 import type { AppUser, DataConsoleData, TenantData } from "@/lib/types";
 import { ingestCsvAction, mapServiceAlias } from "@/app/data/actions";
-import { templates, requiredFields, type CsvTemplateId, type ImportRecordType, type ColumnMap } from "@/lib/import/templates";
+import { templates, resolveColumnMap, requiredFields, type CsvTemplateId, type ImportRecordType, type ColumnMap } from "@/lib/import/templates";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_ERROR } from "@/lib/uploadLimits";
 
 const recordTypes: ImportRecordType[] = ["appointments", "transactions", "memberships"];
 
 type PreviewRow = Record<string, string>;
 
+function IngestSubmitButton() {
+  const { pending } = useFormStatus();
+  return <button disabled={pending} className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white disabled:cursor-wait disabled:opacity-60">{pending ? "Importing — do not close" : "Validate / Ingest"}</button>;
+}
+
 export default function DataConsole({ tenant, data, profile }: { tenant: TenantData; data: DataConsoleData; profile: AppUser }) {
   const [recordType, setRecordType] = useState<ImportRecordType>("appointments");
   const [templateId, setTemplateId] = useState<CsvTemplateId>("boulevard");
   const [headers, setHeaders] = useState<string[]>([]);
   const [previewRows, setPreviewRows] = useState<PreviewRow[]>([]);
-  const [columnMap, setColumnMap] = useState<ColumnMap>(templates.boulevard.columnMaps.appointments);
+  const [columnMap, setColumnMap] = useState<ColumnMap>({});
   const canUpload = profile.role === "admin" || profile.role === "owner";
 
   const fields = useMemo(() => {
@@ -27,12 +33,21 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
 
   function changeTemplate(next: CsvTemplateId, nextRecordType = recordType) {
     setTemplateId(next);
-    setColumnMap(templates[next].columnMaps[nextRecordType]);
+    // Re-resolve against current headers if we have them, otherwise clear
+    if (headers.length > 0) {
+      setColumnMap(resolveColumnMap(headers, templates[next].columnMaps[nextRecordType]));
+    } else {
+      setColumnMap({});
+    }
   }
 
   function changeRecordType(next: ImportRecordType) {
     setRecordType(next);
-    setColumnMap(templates[templateId].columnMaps[next]);
+    if (headers.length > 0) {
+      setColumnMap(resolveColumnMap(headers, templates[templateId].columnMaps[next]));
+    } else {
+      setColumnMap({});
+    }
   }
 
   async function previewFile(file: File | null) {
@@ -43,8 +58,20 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
     }
     const text = await file.text();
     const parsed = Papa.parse<PreviewRow>(text, { header: true, skipEmptyLines: true, transformHeader: (header) => header.trim() });
-    setHeaders(parsed.meta.fields ?? []);
-    setPreviewRows(parsed.data.slice(0, 5));
+    let csvHeaders = parsed.meta.fields ?? [];
+    let rows = parsed.data.filter((row) => Object.values(row).some((v) => String(v ?? "").trim()));
+    // Run preprocess to generate synthetic columns and filter summary rows
+    const template = templates[templateId];
+    if (template.preprocess) {
+      rows = template.preprocess(rows, recordType) as PreviewRow[];
+    }
+    // Derive headers from preprocessed rows (includes synthetic columns like "Item Name", "Appointment Start")
+    if (rows.length > 0) {
+      csvHeaders = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
+    }
+    setHeaders(csvHeaders);
+    setPreviewRows(rows.slice(0, 5));
+    setColumnMap(resolveColumnMap(csvHeaders, template.columnMaps[recordType]));
   }
 
   return (
@@ -75,7 +102,7 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
 
             {previewRows.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-xs"><thead><tr>{headers.map((header) => <th key={header} className="px-2 py-1 text-left">{header}</th>)}</tr></thead><tbody>{previewRows.map((row, index) => <tr key={index}>{headers.map((header) => <td key={header} className="border-b border-line px-2 py-1 text-ink-muted">{row[header]}</td>)}</tr>)}</tbody></table></div>}
 
-            <button className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white">Validate / Ingest</button>
+            <IngestSubmitButton />
           </form>
         ) : <p className="text-sm text-ink-muted">Owner or admin access is required to upload data. Staff can view import status only.</p>}
       </section>

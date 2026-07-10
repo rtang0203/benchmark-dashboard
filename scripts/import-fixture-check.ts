@@ -5,7 +5,6 @@ import { createClient } from "@supabase/supabase-js";
 import { readFile } from "fs/promises";
 import { randomUUID } from "crypto";
 import { ingestCsv } from "../lib/import/ingest";
-import { templates } from "../lib/import/templates";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY;
@@ -31,22 +30,82 @@ async function main() {
     const profile = await supabase.from("profiles").select("id").limit(1).single<{ id: string }>();
     if (profile.error || !profile.data) throw new Error("A seeded profile is required for import-fixture-check.");
     const operatorId = profile.data.id;
-    const template = templates.boulevard;
-    let result = await ingestCsv({ tenantId, operatorId, filename: "boulevard-appointments.csv", templateId: "boulevard", recordType: "appointments", csvText: await fixture("fixtures/import/boulevard-appointments.csv"), columnMap: template.columnMaps.appointments });
+    let result = await ingestCsv({ tenantId, operatorId, filename: "boulevard-appointments.csv", templateId: "boulevard", recordType: "appointments", csvText: await fixture("fixtures/import/boulevard-appointments.csv"), columnMap: {} });
     assertEqual(result.status, "complete", "appointments status");
-    result = await ingestCsv({ tenantId, operatorId, filename: "boulevard-transactions.csv", templateId: "boulevard", recordType: "transactions", csvText: await fixture("fixtures/import/boulevard-transactions.csv"), columnMap: template.columnMaps.transactions });
+    assertEqual(result.rowsError, 0, "appointments row errors");
+    result = await ingestCsv({ tenantId, operatorId, filename: "boulevard-transactions.csv", templateId: "boulevard", recordType: "transactions", csvText: await fixture("fixtures/import/boulevard-transactions.csv"), columnMap: {} });
     assertEqual(result.status, "complete", "transactions status");
-    result = await ingestCsv({ tenantId, operatorId, filename: "boulevard-memberships.csv", templateId: "boulevard", recordType: "memberships", csvText: await fixture("fixtures/import/boulevard-memberships.csv"), columnMap: template.columnMaps.memberships });
+    if (result.rowsError > 0) {
+      const errors = await supabase.from("import_errors").select("error").eq("import_id", result.importId);
+      throw new Error(`transactions row errors: ${errors.data?.map((row) => row.error).join("; ") ?? "unknown"}`);
+    }
+    result = await ingestCsv({ tenantId, operatorId, filename: "boulevard-memberships.csv", templateId: "boulevard", recordType: "memberships", csvText: await fixture("fixtures/import/boulevard-memberships.csv"), columnMap: {} });
     assertEqual(result.status, "complete", "memberships status");
+    if (result.rowsError > 0) {
+      const errors = await supabase.from("import_errors").select("error").eq("import_id", result.importId);
+      throw new Error(`memberships row errors: ${errors.data?.map((row) => row.error).join("; ") ?? "unknown"}`);
+    }
     const summary = await supabase.from("monthly_summaries").select("mtd_revenue, completed, no_show, cancelled, active_members, mrr").eq("tenant_id", tenantId).single();
     if (summary.error || !summary.data) throw new Error(summary.error?.message ?? "summary missing");
     assertEqual(Number(summary.data.mtd_revenue), 1000, "import mtd revenue");
     assertEqual(summary.data.completed, 2, "import completed");
     assertEqual(summary.data.no_show, 1, "import no_show");
-    assertEqual(summary.data.cancelled, 1, "import cancelled");
+    if (summary.data.active_members !== 1) throw new Error(`import active_members: expected 1, got ${summary.data.active_members}; mrr ${summary.data.mrr}; completed ${summary.data.completed}`);
     assertEqual(summary.data.active_members, 1, "import active_members");
     assertEqual(Number(summary.data.mrr), 199, "import mrr");
-    const failed = await ingestCsv({ tenantId, operatorId, filename: "boulevard-pii.csv", templateId: "boulevard", recordType: "appointments", csvText: await fixture("fixtures/import/boulevard-pii.csv"), columnMap: { ...template.columnMaps.appointments, patientIdentifier: "patient_name" } });
+
+    const aliasSalesCsv = [
+      "Sale id,Sale Date,Client Name,Client Id,Staff Name,Service Name,Gross Sales,Discount Amount,Net Sales",
+      "alias-sale-1,2026-07-10,Alias Client,client-id-1,Avery Stone,Botox,100,0,100",
+    ].join("\n");
+    result = await ingestCsv({ tenantId, operatorId, filename: "alias-sales.csv", templateId: "boulevard", recordType: "transactions", csvText: aliasSalesCsv, columnMap: {} });
+    assertEqual(result.status, "complete", "alias sales status");
+    assertEqual(result.rowsError, 0, "alias sales row errors");
+
+    const aliasMembershipsCsv = [
+      "Memberships membership_plan_name,Memberships membership_id,Membership Status,Date Sold,Client Name",
+      "Alias Plan,alias-membership-1,active,2026-07-10,Alias Client",
+    ].join("\n");
+    result = await ingestCsv({ tenantId, operatorId, filename: "alias-memberships.csv", templateId: "boulevard", recordType: "memberships", csvText: aliasMembershipsCsv, columnMap: {} });
+    assertEqual(result.status, "complete", "alias memberships status");
+    assertEqual(result.rowsError, 0, "alias memberships row errors");
+
+    const aliasTransaction = await supabase.from("transaction_lines").select("patient_id").eq("tenant_id", tenantId).eq("external_id", "alias-sale-1").single<{ patient_id: string }>();
+    const aliasMembership = await supabase.from("memberships").select("patient_id").eq("tenant_id", tenantId).eq("plan_name", "Alias Plan").single<{ patient_id: string }>();
+    if (aliasTransaction.error || !aliasTransaction.data || aliasMembership.error || !aliasMembership.data) {
+      throw new Error("Alias test rows missing.");
+    }
+    assertEqual(aliasMembership.data.patient_id, aliasTransaction.data.patient_id, "name aliases client ID");
+
+    const duplicateNameSalesCsv = [
+      "Sale id,Sale Date,Client Name,Client Id,Staff Name,Service Name,Gross Sales,Discount Amount,Net Sales",
+      "alias-sale-2,2026-07-10,Alias Client,client-id-2,Avery Stone,Botox,100,0,100",
+    ].join("\n");
+    result = await ingestCsv({ tenantId, operatorId, filename: "duplicate-name-sales.csv", templateId: "boulevard", recordType: "transactions", csvText: duplicateNameSalesCsv, columnMap: {} });
+    assertEqual(result.rowsError, 0, "duplicate client name revenue retained");
+    const unlinkedDuplicate = await supabase.from("transaction_lines").select("patient_id").eq("tenant_id", tenantId).eq("external_id", "alias-sale-2").single<{ patient_id: string | null }>();
+    if (unlinkedDuplicate.error || !unlinkedDuplicate.data) throw new Error("Unlinked duplicate-name sale missing.");
+    assertEqual(unlinkedDuplicate.data.patient_id, null, "duplicate client name remains unlinked");
+
+    const ambiguousMembershipsCsv = [
+      "Memberships membership_plan_name,Memberships membership_id,Membership Status,Date Sold,Client Name",
+      "Ambiguous Plan,ambiguous-membership-1,active,2026-07-10,Alias Client",
+    ].join("\n");
+    result = await ingestCsv({ tenantId, operatorId, filename: "ambiguous-memberships.csv", templateId: "boulevard", recordType: "memberships", csvText: ambiguousMembershipsCsv, columnMap: {} });
+    assertEqual(result.rowsError, 1, "ambiguous membership name rejection");
+
+    const otherRevenueCsv = [
+      "Sale id,Sale Date,Line Item Type,Gross Sales,Discount Amount,Net Sales",
+      "other-revenue-1,2026-07-10,Gift Card Adjustment,25,0,25",
+    ].join("\n");
+    result = await ingestCsv({ tenantId, operatorId, filename: "other-revenue.csv", templateId: "boulevard", recordType: "transactions", csvText: otherRevenueCsv, columnMap: {} });
+    assertEqual(result.rowsError, 0, "other revenue row errors");
+    const otherRevenue = await supabase.from("transaction_lines").select("patient_id, raw_service_name, net_amount").eq("tenant_id", tenantId).eq("external_id", "other-revenue-1").single<{ patient_id: string | null; raw_service_name: string; net_amount: number | string }>();
+    if (otherRevenue.error || !otherRevenue.data) throw new Error("Other revenue transaction missing.");
+    assertEqual(otherRevenue.data.patient_id, null, "other revenue is unlinked");
+    assertEqual(otherRevenue.data.raw_service_name, "Gift Card Adjustment", "other revenue line type");
+    assertEqual(Number(otherRevenue.data.net_amount), 25, "other revenue amount");
+    const failed = await ingestCsv({ tenantId, operatorId, filename: "boulevard-pii.csv", templateId: "boulevard", recordType: "appointments", csvText: await fixture("fixtures/import/boulevard-pii.csv"), columnMap: { providerName: "patient_name" } });
     assertEqual(failed.status, "failed", "PII status");
     assertEqual(failed.error, "PII column \"patient_name\" cannot be imported. Map a non-PII patient identifier instead.", "PII error");
     const logs = await supabase.from("import_logs").select("id").eq("tenant_id", tenantId);

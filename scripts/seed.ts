@@ -37,6 +37,37 @@ function failIfError(error: { message: string } | null, context: string) {
   }
 }
 
+const primaryLocationMetros: Record<string, string> = {
+  lumiere: "Chicago, IL",
+  glow: "Milwaukee, WI",
+  radiance: "Minneapolis, MN",
+};
+
+async function seedPrimaryLocation(tenantId: string, slug: string, name: string) {
+  const metro = primaryLocationMetros[slug];
+  if (!metro) throw new Error(`Missing primary location metro for ${slug}.`);
+
+  const existing = await supabase
+    .from("locations")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .eq("is_primary", true)
+    .maybeSingle();
+  failIfError(existing.error, `read primary location ${slug}`);
+
+  const location = {
+    tenant_id: tenantId,
+    name: `${name} Primary Location`,
+    address: metro,
+    metro,
+    is_primary: true,
+  };
+  const result = existing.data
+    ? await supabase.from("locations").update(location).eq("id", existing.data.id)
+    : await supabase.from("locations").insert(location);
+  failIfError(result.error, `seed primary location ${slug}`);
+}
+
 async function seedTenant(slug: string, name: string, tier: string) {
   const tenantData = mockData[slug] as SeedTenantData | undefined;
   if (!tenantData) {
@@ -54,6 +85,7 @@ async function seedTenant(slug: string, name: string, tier: string) {
   }
 
   const tenantId = tenantResult.data.id as string;
+  await seedPrimaryLocation(tenantId, slug, name);
 
   const secretResult = await supabase
     .from("tenant_secrets")
