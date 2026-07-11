@@ -16,6 +16,7 @@ export type CreateTenantInput = {
   locationName: string;
   locationAddress: string;
   competitorSearchRadiusMiles: string | number;
+  metro: string;
 };
 
 export type CreatedTenant = {
@@ -34,6 +35,7 @@ export async function createTenant(input: CreateTenantInput): Promise<CreatedTen
   const locationName = input.locationName.trim().replace(/\s+/g, " ");
   const locationAddress = input.locationAddress.trim().replace(/\s+/g, " ");
   const competitorSearchRadiusMiles = Number(input.competitorSearchRadiusMiles);
+  const metro = input.metro.trim().replace(/\s+/g, " ");
   if (name.length < 2 || name.length > 120) {
     throw new Error("Practice name must be between 2 and 120 characters.");
   }
@@ -45,6 +47,9 @@ export async function createTenant(input: CreateTenantInput): Promise<CreatedTen
   }
   if (locationAddress.length < 5 || locationAddress.length > 240) {
     throw new Error("Enter a complete street address for the primary location.");
+  }
+  if (metro.length < 2 || metro.length > 120) {
+    throw new Error("Metro / market area must be between 2 and 120 characters.");
   }
   if (!Number.isInteger(competitorSearchRadiusMiles) || competitorSearchRadiusMiles < 1 || competitorSearchRadiusMiles > 50) {
     throw new Error("Competitor search radius must be a whole number from 1 to 50 miles.");
@@ -74,6 +79,7 @@ export async function createTenant(input: CreateTenantInput): Promise<CreatedTen
       tenant_id: tenant.data.id,
       name: locationName,
       address: locationAddress,
+      metro,
       is_primary: true,
       competitor_search_radius_miles: competitorSearchRadiusMiles,
     });

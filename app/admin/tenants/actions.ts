@@ -16,6 +16,7 @@ export async function createTenantAction(formData: FormData): Promise<void> {
     locationName: String(formData.get("locationName") ?? ""),
     locationAddress: String(formData.get("locationAddress") ?? ""),
     competitorSearchRadiusMiles: String(formData.get("competitorSearchRadiusMiles") ?? ""),
+    metro: String(formData.get("metro") ?? ""),
   });
 
   revalidatePath("/");
