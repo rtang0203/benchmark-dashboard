@@ -58,6 +58,7 @@ type SummaryRow = {
 };
 
 type WeeklyRow = {
+  week_start: string;
   revenue: number | string;
   new_patients: number;
 };
@@ -159,6 +160,14 @@ export interface AdminServiceRequest {
 
 function numberValue(value: number | string | null | undefined) {
   return Number(value ?? 0);
+}
+
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Format a week_start date string (YYYY-MM-DD) as "Mon D", e.g. "Jun 29". */
+function formatWeekLabel(dateStr: string): string {
+  const [, m, d] = dateStr.split("-");
+  return `${SHORT_MONTHS[Number(m) - 1]} ${Number(d)}`;
 }
 
 function initialsFor(fullName: string) {
@@ -278,6 +287,7 @@ function toServiceCatalogItem(row: ServiceCatalogItemRow): ServiceCatalogItem {
 export async function getTenantData(tenantId: string, viewer?: AppUser): Promise<TenantData | null> {
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
+  const monthStart = today.slice(0, 8) + "01";
 
   if (viewer) {
     assertTenantAccess(viewer, tenantId);
@@ -290,12 +300,13 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
         .from("monthly_summaries")
         .select("*")
         .eq("tenant_id", tenantId)
+        .lte("period", monthStart)
         .order("period", { ascending: false })
         .limit(1)
         .maybeSingle<SummaryRow>(),
       supabase
         .from("weekly_metrics")
-        .select("revenue, new_patients")
+        .select("week_start, revenue, new_patients")
         .eq("tenant_id", tenantId)
         .order("week_start", { ascending: false })
         .limit(12),
@@ -436,8 +447,8 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
       activePatients: summary.active_patients,
       dataCurrentThrough: String(summary.data_current_through),
     },
-    revenueByWeek: weeklyRows.map((row, index) => ({
-      week: `W${index + 1}`,
+    revenueByWeek: weeklyRows.map((row) => ({
+      week: formatWeekLabel(row.week_start),
       revenue: numberValue(row.revenue),
     })),
     newPatients: {
@@ -447,8 +458,8 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
       newRevenue: numberValue(summary.new_revenue),
       returningRevenue: numberValue(summary.returning_revenue),
     },
-    newPatientsByWeek: weeklyRows.map((row, index) => ({
-      week: `W${index + 1}`,
+    newPatientsByWeek: weeklyRows.map((row) => ({
+      week: formatWeekLabel(row.week_start),
       count: row.new_patients,
     })),
     equipment: equipmentAllowed ? fullEquipment : null,
