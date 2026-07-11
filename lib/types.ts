@@ -136,6 +136,62 @@ export interface ExitIntentRow {
   setAt: string;
 }
 
+
+export interface MarketCoverage {
+  trackedCompetitors: number;
+  crawledCompetitors: number;
+  pricedCompetitors: number;
+  staleCompetitors: number;
+  latestSuccessfulCrawlAt: string | null;
+}
+export interface MarketCompetitor {
+  id: string;
+  name: string;
+  website: string | null;
+  igHandle: string | null;
+  rating: number | null;
+  reviewCount: number | null;
+  bookingPlatform: string | null;
+  crawlStatus: "complete" | "partial" | "failed" | null;
+  crawledAt: string | null;
+}
+export interface MarketOffering {
+  id: string;
+  competitorId: string;
+  offeringType: "service" | "membership" | "package" | "offer";
+  displayName: string;
+  qualifier: string | null;
+  serviceCatalogId: string | null;
+  priceType: "none" | "fixed" | "from" | "range";
+  amountMinMinor: number | null;
+  amountMaxMinor: number | null;
+  currency: string | null;
+  priceUnit: "total" | "unit" | "session" | "month" | "package" | null;
+  packageQuantity: number | null;
+  originalAmountMinor: number | null;
+  validFrom: string | null;
+  validThrough: string | null;
+  priceDisplay: string | null;
+  sourceUrl: string;
+  evidenceText: string;
+  observedAt: string;
+  isFresh: boolean;
+}
+export interface MarketChangeEvent {
+  id: string;
+  competitorId: string | null;
+  eventType: "competitor_offering_added" | "competitor_offer_added" | "competitor_price_changed";
+  occurredAt: string;
+  detail: Record<string, unknown>;
+}
+export interface MarketIntelData {
+  coverage: MarketCoverage;
+  competitors: MarketCompetitor[];
+  offerings: MarketOffering[];
+  changes: MarketChangeEvent[];
+  tenantServiceCatalogIds: string[];
+  serviceGapAvailable: boolean;
+}
 export interface TenantData {
   tenantId: string;
   id: string;
@@ -153,6 +209,7 @@ export interface TenantData {
   memberships: Memberships;
   retention: RetentionCohort;
   lockedSummaries: Partial<Record<FeatureKey, { amount: number; label: string; requiredTier: Tier }>>;
+  marketIntel: MarketIntelData;
   serviceCatalogItems: ServiceCatalogItem[];
   exitIntent: ExitIntentRow | null;
 }

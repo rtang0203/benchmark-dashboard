@@ -2,6 +2,7 @@
 
 import type { ServiceCategoryRevenue } from "@/lib/types"
 import { formatCurrency } from "@/lib/format";
+import { serviceCategoryLabel } from "@/lib/serviceCategories";
 
 export default function ServiceMixBars({ services }: { services: ServiceCategoryRevenue[] }) {
   if (services.length === 0) return <p className="text-sm text-ink-faint">No service data.</p>;
@@ -12,7 +13,7 @@ export default function ServiceMixBars({ services }: { services: ServiceCategory
     <div className="flex flex-col gap-2.5">
       {sorted.map((s) => (
         <div key={s.category} className="grid grid-cols-[10rem_1fr_auto] items-center gap-3">
-          <span className="text-xs text-ink-muted truncate">{s.category}</span>
+          <span className="text-xs text-ink-muted truncate">{serviceCategoryLabel(s.category)}</span>
           <span className="h-2 rounded-sm bg-row-hover overflow-hidden">
             <span className="block h-full rounded-sm bg-gold" style={{ width: `${(s.revenue / max) * 100}%` }} />
           </span>

@@ -15,6 +15,7 @@ import type {
   ServiceCategoryRevenue,
   StaffRow,
   TenantData,
+  MarketIntelData,
   TenantMeta,
   Tier,
   UserRole,
@@ -283,6 +284,67 @@ function toServiceCatalogItem(row: ServiceCatalogItemRow): ServiceCatalogItem {
     description: row.description,
   };
 }
+export async function getMarketIntelData(tenantId: string, viewer?: AppUser): Promise<MarketIntelData> {
+  if (viewer) assertTenantAccess(viewer, tenantId);
+  const supabase = await createClient();
+  const empty: MarketIntelData = {
+    coverage: { trackedCompetitors: 0, crawledCompetitors: 0, pricedCompetitors: 0, staleCompetitors: 0, latestSuccessfulCrawlAt: null },
+    competitors: [], offerings: [], changes: [], tenantServiceCatalogIds: [], serviceGapAvailable: false,
+  };
+  const { data: tracking, error: trackingError } = await supabase
+    .from("tenant_competitors")
+    .select("competitor_id, competitors(id, name, website, ig_handle)")
+    .eq("tenant_id", tenantId)
+    .eq("tracked", true);
+  if (trackingError || !tracking?.length) return empty;
+  const competitorRows = tracking as unknown as { competitor_id: string; competitors: { id: string; name: string; website: string | null; ig_handle: string | null } | null }[];
+  const competitorIds = competitorRows.map((row) => row.competitor_id);
+  const [runsResult, offeringResult, reviewsResult, websiteResult, eventsResult, aliasesResult] = await Promise.all([
+    supabase.from("competitor_crawl_runs").select("competitor_id, status, completed_at").in("competitor_id", competitorIds).order("completed_at", { ascending: false }),
+    supabase.from("competitor_current_offerings").select("*").in("competitor_id", competitorIds),
+    supabase.from("competitor_snapshots").select("competitor_id, payload, captured_at").in("competitor_id", competitorIds).eq("kind", "reviews").order("captured_at", { ascending: false }),
+    supabase.from("competitor_snapshots").select("competitor_id, payload, captured_at").in("competitor_id", competitorIds).eq("kind", "website").order("captured_at", { ascending: false }),
+    supabase.from("market_events").select("id, competitor_id, event_type, occurred_at, detail").eq("tenant_id", tenantId).gte("occurred_at", new Date(Date.now() - 90 * 86400000).toISOString()).in("event_type", ["competitor_offering_added", "competitor_offer_added", "competitor_price_changed"]).order("occurred_at", { ascending: false }),
+    supabase.from("service_aliases").select("service_catalog_id").eq("tenant_id", tenantId).not("service_catalog_id", "is", null),
+  ]);
+  const latestRun = new Map<string, { status: "complete" | "partial" | "failed"; completed_at: string | null }>();
+  for (const row of (runsResult.data ?? []) as { competitor_id: string; status: "complete" | "partial" | "failed"; completed_at: string | null }[]) {
+    if (!latestRun.has(row.competitor_id)) latestRun.set(row.competitor_id, row);
+  }
+  const reviews = new Map<string, Record<string, unknown>>();
+  for (const row of (reviewsResult.data ?? []) as { competitor_id: string; payload: Record<string, unknown> }[]) if (!reviews.has(row.competitor_id)) reviews.set(row.competitor_id, row.payload);
+  const websites = new Map<string, Record<string, unknown>>();
+  for (const row of (websiteResult.data ?? []) as { competitor_id: string; payload: Record<string, unknown> }[]) if (!websites.has(row.competitor_id)) websites.set(row.competitor_id, row.payload);
+  const offerings = ((offeringResult.data ?? []) as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id), competitorId: String(row.competitor_id), offeringType: row.offering_type as MarketIntelData["offerings"][number]["offeringType"],
+    displayName: String(row.display_name), qualifier: row.qualifier as string | null, serviceCatalogId: row.service_catalog_id as string | null,
+    priceType: row.price_type as MarketIntelData["offerings"][number]["priceType"], amountMinMinor: row.amount_min_minor === null ? null : Number(row.amount_min_minor),
+    amountMaxMinor: row.amount_max_minor === null ? null : Number(row.amount_max_minor), currency: row.currency as string | null,
+    priceUnit: row.price_unit as MarketIntelData["offerings"][number]["priceUnit"], packageQuantity: row.package_quantity === null ? null : Number(row.package_quantity),
+    originalAmountMinor: row.original_amount_minor === null ? null : Number(row.original_amount_minor), validFrom: row.valid_from as string | null,
+    validThrough: row.valid_through as string | null, priceDisplay: row.price_display as string | null, sourceUrl: String(row.source_url),
+    evidenceText: String(row.evidence_text), observedAt: String(row.observed_at), isFresh: Boolean(row.is_fresh),
+  }));
+  const competitors = competitorRows.flatMap((row) => {
+    if (!row.competitors) return [];
+    const run = latestRun.get(row.competitor_id);
+    const review = reviews.get(row.competitor_id);
+    const website = websites.get(row.competitor_id);
+    return [{ id: row.competitors.id, name: row.competitors.name, website: row.competitors.website, igHandle: row.competitors.ig_handle,
+      rating: typeof review?.rating === "number" ? review.rating : null, reviewCount: typeof review?.review_count === "number" ? review.review_count : null,
+      bookingPlatform: typeof website?.booking_platform === "string" ? website.booking_platform : null, crawlStatus: run?.status ?? null, crawledAt: run?.completed_at ?? null }];
+  });
+  const freshCompetitorIds = new Set(offerings.filter((row) => row.isFresh).map((row) => row.competitorId));
+  const latestSuccessfulCrawlAt = [...latestRun.values()].filter((row) => row.status !== "failed" && row.completed_at).map((row) => row.completed_at!).sort().at(-1) ?? null;
+  const tenantServiceCatalogIds = Array.from(new Set((aliasesResult.data ?? []).map((row) => String(row.service_catalog_id))));
+  return {
+    coverage: { trackedCompetitors: competitors.length, crawledCompetitors: latestRun.size, pricedCompetitors: freshCompetitorIds.size, staleCompetitors: new Set(offerings.filter((row) => !row.isFresh).map((row) => row.competitorId)).size, latestSuccessfulCrawlAt },
+    competitors, offerings,
+    changes: ((eventsResult.data ?? []) as { id: string; competitor_id: string | null; event_type: MarketIntelData["changes"][number]["eventType"]; occurred_at: string; detail: Record<string, unknown> }[]).map((row) => ({ id: row.id, competitorId: row.competitor_id, eventType: row.event_type, occurredAt: row.occurred_at, detail: row.detail })),
+    tenantServiceCatalogIds, serviceGapAvailable: tenantServiceCatalogIds.length > 0,
+  };
+}
+
 
 export async function getTenantData(tenantId: string, viewer?: AppUser): Promise<TenantData | null> {
   const supabase = await createClient();
@@ -293,7 +355,7 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
     assertTenantAccess(viewer, tenantId);
   }
 
-  const [tenantResult, summaryResult, weeklyResult, serviceResult, equipmentResult, staffResult, recommendationResult, servicesCatalogResult, exitIntentResult] =
+  const [tenantResult, summaryResult, weeklyResult, serviceResult, equipmentResult, staffResult, recommendationResult, servicesCatalogResult, exitIntentResult, marketIntel] =
     await Promise.all([
       supabase.from("tenants").select("id, slug, name, tier").eq("id", tenantId).single<TenantRow>(),
       supabase
@@ -349,6 +411,7 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
         .order("set_at", { ascending: false })
         .limit(1)
         .maybeSingle<{ intent: "no" | "maybe_3_5yr" | "yes_24mo"; set_at: string }>(),
+      getMarketIntelData(tenantId, viewer),
     ]);
 
   if (
@@ -483,6 +546,7 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
       returned: summary.retention_returned,
     },
     lockedSummaries,
+    marketIntel,
     serviceCatalogItems: ((servicesCatalogResult.data ?? []) as ServiceCatalogItemRow[]).map(toServiceCatalogItem),
     exitIntent: exitIntentResult.data
       ? { intent: exitIntentResult.data.intent, setAt: exitIntentResult.data.set_at }
@@ -501,6 +565,7 @@ export async function getUnmappedServiceNames(tenantId: string, viewer?: AppUser
     .select("raw_service_name")
     .eq("tenant_id", tenantId)
     .is("service_catalog_id", null)
+    .or("line_item_type.eq.Service,line_item_type.is.null")
     .order("raw_service_name", { ascending: true });
 
   if (error || !data) {

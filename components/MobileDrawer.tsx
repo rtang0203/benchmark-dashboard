@@ -86,7 +86,7 @@ export default function MobileDrawer({
           <div className="border-t border-white/10 pt-3">
             <div className="text-sm font-medium">{profile.name}</div>
             <div className="text-[11px] uppercase tracking-wide text-white/55">{profile.role}</div>
-            {profile.role === "admin" && <div className="mt-2 flex gap-2"><button onClick={() => { router.push("/admin"); onClose(); }} className="rounded bg-white/10 px-3 py-2 text-sm hover:bg-white/15">Admin home</button><button onClick={() => { router.push("/admin/tenants"); onClose(); }} className="rounded bg-white/10 px-3 py-2 text-sm hover:bg-white/15">Practice admin</button></div>}
+            {profile.role === "admin" && <div className="mt-2 flex flex-wrap gap-2"><button onClick={() => { router.push("/admin"); onClose(); }} className="rounded bg-white/10 px-3 py-2 text-sm hover:bg-white/15">Admin home</button><button onClick={() => { router.push("/admin/tenants"); onClose(); }} className="rounded bg-white/10 px-3 py-2 text-sm hover:bg-white/15">Practice admin</button><button onClick={() => { router.push("/admin/market-data"); onClose(); }} className="rounded bg-white/10 px-3 py-2 text-sm hover:bg-white/15">Market data</button></div>}
             <form action={logout} className="mt-2">
               <button type="submit" className="rounded bg-white/10 px-3 py-2 text-sm hover:bg-white/15">Sign out</button>
             </form>

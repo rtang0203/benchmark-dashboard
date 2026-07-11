@@ -95,16 +95,29 @@ async function main() {
     assertEqual(result.rowsError, 1, "ambiguous membership name rejection");
 
     const otherRevenueCsv = [
-      "Sale id,Sale Date,Line Item Type,Gross Sales,Discount Amount,Net Sales",
-      "other-revenue-1,2026-07-10,Gift Card Adjustment,25,0,25",
+      "Sale id,Sale Date,Sale Type,Line Item Type,Gross Sales,Discount Amount,Net Sales",
+      "other-revenue-1,2026-07-10,gift_card_adjustment,Gift Card Adjustment,25,0,25",
     ].join("\n");
     result = await ingestCsv({ tenantId, operatorId, filename: "other-revenue.csv", templateId: "boulevard", recordType: "transactions", csvText: otherRevenueCsv, columnMap: {} });
     assertEqual(result.rowsError, 0, "other revenue row errors");
-    const otherRevenue = await supabase.from("transaction_lines").select("patient_id, raw_service_name, net_amount").eq("tenant_id", tenantId).eq("external_id", "other-revenue-1").single<{ patient_id: string | null; raw_service_name: string; net_amount: number | string }>();
+    const otherRevenue = await supabase.from("transaction_lines").select("patient_id, raw_service_name, net_amount, sale_type, line_item_type").eq("tenant_id", tenantId).eq("external_id", "other-revenue-1").single<{ patient_id: string | null; raw_service_name: string; net_amount: number | string; sale_type: string | null; line_item_type: string | null }>();
     if (otherRevenue.error || !otherRevenue.data) throw new Error("Other revenue transaction missing.");
     assertEqual(otherRevenue.data.patient_id, null, "other revenue is unlinked");
     assertEqual(otherRevenue.data.raw_service_name, "Gift Card Adjustment", "other revenue line type");
     assertEqual(Number(otherRevenue.data.net_amount), 25, "other revenue amount");
+    assertEqual(otherRevenue.data.sale_type, "gift_card_adjustment", "other revenue sale type");
+    assertEqual(otherRevenue.data.line_item_type, "Gift Card Adjustment", "other revenue item type");
+
+    const toxCatalog = await supabase.from("service_catalog").select("id").eq("category", "tox").limit(1).single<{ id: string }>();
+    if (toxCatalog.error || !toxCatalog.data) throw new Error(toxCatalog.error?.message ?? "tox catalog missing");
+    const mapping = await supabase.rpc("map_service_aliases", {
+      p_tenant_id: tenantId,
+      p_mappings: [{ raw_name: "Botox", service_catalog_id: toxCatalog.data.id }],
+    });
+    if (mapping.error) throw new Error(mapping.error.message);
+    const mappedBotox = await supabase.from("transaction_lines").select("service_catalog_id").eq("tenant_id", tenantId).eq("raw_service_name", "Botox");
+    if (mappedBotox.error || !mappedBotox.data || mappedBotox.data.length === 0) throw new Error(mappedBotox.error?.message ?? "mapped Botox missing");
+    if (mappedBotox.data.some((line) => line.service_catalog_id !== toxCatalog.data.id)) throw new Error("Botox mapping did not update every historical line.");
     const failed = await ingestCsv({ tenantId, operatorId, filename: "boulevard-pii.csv", templateId: "boulevard", recordType: "appointments", csvText: await fixture("fixtures/import/boulevard-pii.csv"), columnMap: { providerName: "patient_name" } });
     assertEqual(failed.status, "failed", "PII status");
     assertEqual(failed.error, "PII column \"patient_name\" cannot be imported. Map a non-PII patient identifier instead.", "PII error");

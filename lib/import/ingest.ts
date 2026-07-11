@@ -392,7 +392,8 @@ async function prepareTransaction(supabase: SupabaseService, cache: ImportCache,
       service_catalog_id: serviceCatalogId, quantity: parseNumber(get(row, columnMap, "quantity"), "quantity"),
       gross_amount: parseNumber(get(row, columnMap, "grossAmount"), "grossAmount") ?? netAmount,
       discount_amount: parseNumber(get(row, columnMap, "discountAmount"), "discountAmount") ?? 0,
-      net_amount: netAmount, import_id: importId,
+      net_amount: netAmount, sale_type: get(row, columnMap, "saleType") || null,
+      line_item_type: get(row, columnMap, "lineItemType") || null, import_id: importId,
       external_id: get(row, columnMap, "externalId") || null,
     },
   };
@@ -595,8 +596,10 @@ export async function ingestCsv(input: IngestCsvInput): Promise<IngestCsvResult>
   }).eq("id", importId);
 
   if (rowsOk > 0) {
-    const { error } = await supabase.rpc("recompute_rollups", { p_tenant_id: input.tenantId });
-    if (error) throw new Error(error.message);
+    const rollups = await supabase.rpc("recompute_rollups", { p_tenant_id: input.tenantId });
+    if (rollups.error) throw new Error(rollups.error.message);
+    const serviceRevenue = await supabase.rpc("refresh_service_revenue", { p_tenant_id: input.tenantId });
+    if (serviceRevenue.error) throw new Error(serviceRevenue.error.message);
   }
 
   return { importId, rowsTotal: rows.length, rowsOk, rowsError, status: "complete" };

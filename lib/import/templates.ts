@@ -17,6 +17,8 @@ export type TargetField =
   | "discountAmount"
   | "quantity"
   | "appointmentExternalId"
+  | "saleType"
+  | "lineItemType"
   | "planName"
   | "mrrAmount"
   | "startedAt"
@@ -201,6 +203,8 @@ export const templates: Record<CsvTemplateId, CsvTemplate> = {
         quantity: "Quantity",
         providerName: "Staff Name",
         appointmentExternalId: "Appointment ID",
+        saleType: "Sale Type",
+        lineItemType: "Line Item Type",
         externalId: "Line ID",
       },
       memberships: {
@@ -252,6 +256,8 @@ export const templates: Record<CsvTemplateId, CsvTemplate> = {
         providerName: ["Staff Name"],
         appointmentExternalId: ["Appointment ID", "Appointment Id"],
         externalId: ["Sale id", "Line ID"],
+        saleType: ["Sale Type"],
+        lineItemType: ["Line Item Type"],
       },
       memberships: {
         patientIdentifier: ["Client Name", "Client Id", "Client ID"],

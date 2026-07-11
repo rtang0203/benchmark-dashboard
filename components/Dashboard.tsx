@@ -13,7 +13,8 @@ import PerformanceTab from "@/components/tabs/PerformanceTab";
 import RecommendationsTab from "@/components/tabs/RecommendationsTab";
 import GoalsTab from "@/components/tabs/GoalsTab";
 import ServicesTab from "@/components/tabs/ServicesTab";
-import { BenchmarkTab, MarketIntelTab, MoneyTab, VerificationTab } from "@/components/tabs/ShellTabs";
+import { BenchmarkTab, MoneyTab, VerificationTab } from "@/components/tabs/ShellTabs";
+import MarketIntelTab from "@/components/tabs/MarketIntelTab";
 
 
 
@@ -24,7 +25,7 @@ function ActiveTab({ tabId, tenant, profile }: { tabId: DashboardTabId; tenant: 
     case "benchmark":
       return <BenchmarkTab tier={tenant.tier} />;
     case "market_intel":
-      return <MarketIntelTab tier={tenant.tier} />;
+      return <MarketIntelTab tenant={tenant} profile={profile} />;
     case "money":
       return <MoneyTab tier={tenant.tier} />;
     case "verification":

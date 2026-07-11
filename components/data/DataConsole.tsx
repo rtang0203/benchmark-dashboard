@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import Papa from "papaparse";
 import type { AppUser, DataConsoleData, TenantData } from "@/lib/types";
-import { ingestCsvAction, mapServiceAlias } from "@/app/data/actions";
+import { ingestCsvAction, mapServiceAliases } from "@/app/data/actions";
 import { templates, resolveColumnMap, requiredFields, type CsvTemplateId, type ImportRecordType, type ColumnMap } from "@/lib/import/templates";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_ERROR } from "@/lib/uploadLimits";
+import { serviceCategoryLabel } from "@/lib/serviceCategories";
 
 const recordTypes: ImportRecordType[] = ["appointments", "transactions", "memberships"];
 
@@ -16,6 +17,11 @@ function IngestSubmitButton() {
   const { pending } = useFormStatus();
   return <button disabled={pending} className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white disabled:cursor-wait disabled:opacity-60">{pending ? "Importing — do not close" : "Validate / Ingest"}</button>;
 }
+function MappingSubmitButton({ count }: { count: number }) {
+  const { pending } = useFormStatus();
+  return <button disabled={pending || count === 0} className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white disabled:cursor-not-allowed disabled:opacity-60">{pending ? "Mapping..." : `Map ${count} selected`}</button>;
+}
+
 
 export default function DataConsole({ tenant, data, profile }: { tenant: TenantData; data: DataConsoleData; profile: AppUser }) {
   const [recordType, setRecordType] = useState<ImportRecordType>("appointments");
@@ -23,6 +29,7 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
   const [headers, setHeaders] = useState<string[]>([]);
   const [previewRows, setPreviewRows] = useState<PreviewRow[]>([]);
   const [columnMap, setColumnMap] = useState<ColumnMap>({});
+  const [serviceMappings, setServiceMappings] = useState<Record<string, string>>({});
   const canUpload = profile.role === "admin" || profile.role === "owner";
 
   const fields = useMemo(() => {
@@ -118,8 +125,19 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
       </section>
 
       <section className="bg-card border border-line rounded-md p-4">
-        <h2 className="section-title mb-3">Map Services</h2>
-        {data.unmappedServices.length ? data.unmappedServices.map((rawName) => <form key={rawName} action={mapServiceAlias} className="flex flex-col gap-2 border-b border-line py-2 sm:flex-row sm:items-center"><input type="hidden" name="tenantId" value={tenant.tenantId} /><input type="hidden" name="rawName" value={rawName} /><div className="flex-1 text-sm text-ink">{rawName}</div><select name="serviceCatalogId" className="rounded border border-line px-2 py-2 text-sm text-ink">{data.serviceCatalog.map((item) => <option key={item.id} value={item.id}>{item.category}: {item.name}</option>)}</select><button className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase text-white">Map</button></form>) : <p className="text-sm text-ink-muted">All imported service names are mapped.</p>}
+        <div className="mb-3"><h2 className="section-title">Map Services</h2><p className="mt-1 text-sm text-ink-muted">Map exact Boulevard item names to a category. A saved mapping updates matching historical sales, applies to future imports, and recomputes dashboard rollups.</p></div>
+        {data.unmappedServices.length ? (
+          canUpload ? (
+            <form action={mapServiceAliases} className="space-y-3">
+              <input type="hidden" name="tenantId" value={tenant.tenantId} />
+              <input type="hidden" name="mappings" value={JSON.stringify(data.unmappedServices.flatMap((rawName) => serviceMappings[rawName] ? [{ rawName, serviceCatalogId: serviceMappings[rawName] }] : []))} />
+              <div className="max-h-[36rem] overflow-auto rounded border border-line">
+                <table className="w-full min-w-[620px] text-sm"><thead className="sticky top-0 bg-card"><tr><th className="px-3 py-2 text-left">Boulevard item</th><th className="px-3 py-2 text-left">Map to</th></tr></thead><tbody>{data.unmappedServices.map((rawName) => <tr key={rawName} className="border-t border-line"><td className="px-3 py-2 text-ink">{rawName}</td><td className="px-3 py-2"><select value={serviceMappings[rawName] ?? ""} onChange={(event) => setServiceMappings((current) => ({ ...current, [rawName]: event.target.value }))} className="w-full rounded border border-line px-2 py-2 text-sm text-ink"><option value="">Leave unmapped</option>{data.serviceCatalog.map((item) => <option key={item.id} value={item.id}>{serviceCategoryLabel(item.category)}: {item.name}</option>)}</select></td></tr>)}</tbody></table>
+              </div>
+              <div className="flex items-center justify-between gap-3"><p className="text-xs text-ink-muted">Leave uncertain items unmapped. They remain visible for review instead of being reported as Other.</p><MappingSubmitButton count={Object.values(serviceMappings).filter(Boolean).length} /></div>
+            </form>
+          ) : <p className="text-sm text-ink-muted">Owner or admin access is required to map services.</p>
+        ) : <p className="text-sm text-ink-muted">All transaction items are mapped.</p>}
       </section>
 
       <section className="grid gap-4 md:grid-cols-2">

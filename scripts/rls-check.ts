@@ -84,6 +84,29 @@ async function main() {
   const secretProbe = await ownerA.supabase.from("tenant_secrets").select("id", { count: "exact", head: true });
   check(Boolean(secretProbe.error) || (secretProbe.count ?? 0) === 0, "owner A cannot read tenant_secrets");
 
+  for (const table of ["competitor_crawl_runs", "competitor_offering_observations"]) {
+    const probe = await ownerA.supabase.from(table).select("id", { count: "exact", head: true });
+    check(!probe.error, `owner A can query RLS-protected ${table}`);
+  }
+  const aliasProbe = await ownerA.supabase.from("competitor_service_aliases").select("raw_name_key", { count: "exact", head: true });
+  check(Boolean(aliasProbe.error) || (aliasProbe.count ?? 0) === 0, "owner A cannot read admin-only competitor service aliases");
+  const pendingWrite = await ownerA.supabase.from("competitor_offering_observations").insert({
+    crawl_run_id: "00000000-0000-0000-0000-000000000000",
+    snapshot_id: "00000000-0000-0000-0000-000000000000",
+    competitor_id: "00000000-0000-0000-0000-000000000000",
+    offering_key: "service:probe:base:none:0",
+    offering_type: "service",
+    display_name: "probe",
+    price_type: "none",
+    source_url: "https://example.test",
+    evidence_text: "probe",
+    observed_at: new Date().toISOString(),
+    source_fingerprint: "rls-probe",
+  });
+  check(Boolean(pendingWrite.error), "authenticated user cannot mutate observations");
+  const publishProbe = await ownerA.supabase.rpc("publish_competitor_observation", { p_observation_id: "00000000-0000-0000-0000-000000000000" });
+  check(Boolean(publishProbe.error), "authenticated user cannot execute publisher");
+
   const writeProbes = [
     ownerA.supabase.from("patients").insert({ tenant_id: profileA.tenant_id, external_hash: "rls-probe" }),
     ownerA.supabase.from("appointments").insert({ tenant_id: profileA.tenant_id, patient_id: "00000000-0000-0000-0000-000000000000", scheduled_at: new Date().toISOString(), status: "booked" }),

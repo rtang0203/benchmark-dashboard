@@ -25,21 +25,55 @@ export async function ingestCsvAction(formData: FormData): Promise<void> {
   revalidatePath("/data");
 }
 
-export async function mapServiceAlias(formData: FormData): Promise<void> {
+type ServiceAliasMapping = {
+  rawName: string;
+  serviceCatalogId: string;
+};
+
+export async function mapServiceAliases(formData: FormData): Promise<void> {
   const profile = await requireCurrentProfile();
   const tenantId = String(formData.get("tenantId") ?? "");
-  const rawName = String(formData.get("rawName") ?? "").trim();
-  const serviceCatalogId = String(formData.get("serviceCatalogId") ?? "");
   assertOwnerOrAdmin(profile, tenantId);
-  if (!rawName || !serviceCatalogId) throw new Error("Choose a service mapping.");
+
+  let submitted: unknown;
+  try {
+    submitted = JSON.parse(String(formData.get("mappings") ?? "[]"));
+  } catch {
+    throw new Error("Service mappings must be valid JSON.");
+  }
+  if (!Array.isArray(submitted)) throw new Error("Service mappings must be a list.");
+
+  const byRawName = new Map<string, ServiceAliasMapping>();
+  for (const value of submitted) {
+    if (!value || typeof value !== "object") throw new Error("Each service mapping must be an object.");
+    const rawName = String((value as ServiceAliasMapping).rawName ?? "").trim();
+    const serviceCatalogId = String((value as ServiceAliasMapping).serviceCatalogId ?? "").trim();
+    if (!rawName || !serviceCatalogId) throw new Error("Every service mapping needs an item and category.");
+    byRawName.set(rawName, { rawName, serviceCatalogId });
+  }
+  const mappings = [...byRawName.values()];
+  if (mappings.length === 0) throw new Error("Choose at least one service mapping.");
 
   const supabase = createServiceClient();
-  const alias = await supabase.from("service_aliases").upsert({ tenant_id: tenantId, raw_name: rawName, service_catalog_id: serviceCatalogId }, { onConflict: "tenant_id,raw_name" });
-  if (alias.error) throw new Error(alias.error.message);
-  const lines = await supabase.from("transaction_lines").update({ service_catalog_id: serviceCatalogId }).eq("tenant_id", tenantId).eq("raw_service_name", rawName);
-  if (lines.error) throw new Error(lines.error.message);
-  const recompute = await supabase.rpc("recompute_rollups", { p_tenant_id: tenantId });
-  if (recompute.error) throw new Error(recompute.error.message);
+  const catalogIds = [...new Set(mappings.map((mapping) => mapping.serviceCatalogId))];
+  const catalog = await supabase
+    .from("service_catalog")
+    .select("id")
+    .in("id", catalogIds)
+    .eq("active", true);
+  if (catalog.error) throw new Error(catalog.error.message);
+  if ((catalog.data ?? []).length !== catalogIds.length) {
+    throw new Error("One or more selected service categories are unavailable.");
+  }
+
+  const result = await supabase.rpc("map_service_aliases", {
+    p_tenant_id: tenantId,
+    p_mappings: mappings.map((mapping) => ({
+      raw_name: mapping.rawName,
+      service_catalog_id: mapping.serviceCatalogId,
+    })),
+  });
+  if (result.error) throw new Error(result.error.message);
   revalidatePath("/");
   revalidatePath("/data");
 }

@@ -29,16 +29,6 @@ export function BenchmarkTab({ tier }: { tier: Tier }) {
   );
 }
 
-export function MarketIntelTab({ tier }: { tier: Tier }) {
-  if (canAccessFeature(tier, "market_intel_full")) {
-    return <Placeholder title="Market Intel" copy="Connecting your market." />;
-  }
-  return (
-    <LockedVeil requiredTier="clarity" amount={0} label="Market intel full">
-      <Placeholder title="Market Intel" copy="Competitor monitoring will appear here." />
-    </LockedVeil>
-  );
-}
 
 export function MoneyTab({ tier }: { tier: Tier }) {
   if (canAccessFeature(tier, "valuation")) {

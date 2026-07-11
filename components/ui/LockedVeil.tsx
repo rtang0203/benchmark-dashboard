@@ -8,12 +8,15 @@ export default function LockedVeil({
   amount,
   label,
   children,
+  unlocked = false,
 }: {
   requiredTier: Tier;
   amount: number;
   label: string;
   children: ReactNode;
+  unlocked?: boolean;
 }) {
+  if (unlocked) return <>{children}</>;
   return (
     <div className="relative overflow-hidden rounded-md border border-line bg-card">
       <div className="pointer-events-none select-none blur-[2px] opacity-45">{children}</div>

@@ -77,6 +77,7 @@ export default function TopBar({ tenants, tenantSlug, tenantName, onTenantChange
                   <Link href="/admin/tenants" className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Practice admin</Link>
                   <Link href={`/admin/recs?tenant=${tenantSlug}`} className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Recommendation admin</Link>
                   <Link href="/admin/requests" className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Request admin</Link>
+                  <Link href="/admin/market-data" className="block rounded px-3 py-2 text-sm hover:bg-row-hover">Market data</Link>
                 </>
               )}
               <form action={logout}>
