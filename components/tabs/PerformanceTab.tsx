@@ -5,6 +5,10 @@ import OverviewTab from "@/components/tabs/OverviewTab";
 import NewPatientsTab from "@/components/tabs/NewPatientsTab";
 import EquipmentTab from "@/components/tabs/EquipmentTab";
 import StaffTab from "@/components/tabs/StaffTab";
+import RevenueQualityTab from "@/components/tabs/RevenueQualityTab";
+import RetentionTab from "@/components/tabs/RetentionTab";
+import ScheduleTab from "@/components/tabs/ScheduleTab";
+import MembershipsTab from "@/components/tabs/MembershipsTab";
 import LockedVeil from "@/components/ui/LockedVeil";
 
 function FakeTable({ title }: { title: string }) {
@@ -29,8 +33,24 @@ export default function PerformanceTab({ tenant, showStaff }: { tenant: TenantDa
         <OverviewTab tenant={tenant} />
       </section>
       <section>
+        <h2 className="section-title mb-3">Revenue Quality</h2>
+        <RevenueQualityTab tenant={tenant} />
+      </section>
+      <section>
         <h2 className="section-title mb-3">New Patients</h2>
         <NewPatientsTab tenant={tenant} />
+      </section>
+      <section>
+        <h2 className="section-title mb-3">Retention</h2>
+        <RetentionTab tenant={tenant} />
+      </section>
+      <section>
+        <h2 className="section-title mb-3">Schedule Health</h2>
+        <ScheduleTab tenant={tenant} />
+      </section>
+      <section>
+        <h2 className="section-title mb-3">Memberships</h2>
+        <MembershipsTab tenant={tenant} />
       </section>
       <section>
         {tenant.equipment ? <EquipmentTab tenant={{ ...tenant, equipment: tenant.equipment }} /> : (

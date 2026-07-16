@@ -31,6 +31,8 @@ export interface NewPatientsSummary {
 export interface ServiceCategoryRevenue {
   category: string;
   revenue: number;
+  gross: number;
+  discount: number;
 }
 
 export interface AppointmentStats {
@@ -137,13 +139,7 @@ export interface ExitIntentRow {
 }
 
 
-export interface MarketCoverage {
-  trackedCompetitors: number;
-  crawledCompetitors: number;
-  pricedCompetitors: number;
-  staleCompetitors: number;
-  latestSuccessfulCrawlAt: string | null;
-}
+export type MarketComparisonScope = "metro" | "all";
 export interface MarketCompetitor {
   id: string;
   name: string;
@@ -152,8 +148,9 @@ export interface MarketCompetitor {
   rating: number | null;
   reviewCount: number | null;
   bookingPlatform: string | null;
-  crawlStatus: "complete" | "partial" | "failed" | null;
+  crawlStatus: "processing" | "complete" | "partial" | "failed" | null;
   crawledAt: string | null;
+  metroKeys: string[];
 }
 export interface MarketOffering {
   id: string;
@@ -185,13 +182,33 @@ export interface MarketChangeEvent {
   detail: Record<string, unknown>;
 }
 export interface MarketIntelData {
-  coverage: MarketCoverage;
   competitors: MarketCompetitor[];
   offerings: MarketOffering[];
   changes: MarketChangeEvent[];
   tenantServiceCatalogIds: string[];
   serviceGapAvailable: boolean;
+  tenantMetro: { name: string; key: string } | null;
 }
+export interface RevenueQuality {
+  period: string;
+  gross: number;
+  discounts: number;
+  net: number;
+  operatingNet: number;
+  nonOperatingNet: number;
+  trend: { period: string; category: string; revenue: number }[];
+}
+export interface StaffSalesRow { name: string; revenue: number; gross: number; discount: number; transactions: number; patients: number; }
+export interface CohortRow { cohortMonth: string; cohortSize: number; returned30: number | null; returned60: number | null; returned90: number | null; returned180: number | null; }
+export interface LapsedBucket { bucket: "90_179" | "180_364" | "365_plus"; patientCount: number; priorYearSpend: number; }
+export interface ScheduleHealth {
+  cancelledNoRebookCount: number;
+  cancelledNoRebookPriorSpend: number;
+  byDayOfWeek: { dayOfWeek: number; cancelled: number; completed: number }[];
+  forwardBookings: { weekStart: string; booked: number }[];
+}
+export interface MembershipPlanRow { planName: string; active: number; paused: number; cancelled: number; newThisMonth: number; }
+
 export interface TenantData {
   tenantId: string;
   id: string;
@@ -212,6 +229,12 @@ export interface TenantData {
   marketIntel: MarketIntelData;
   serviceCatalogItems: ServiceCatalogItem[];
   exitIntent: ExitIntentRow | null;
+  revenueQuality: RevenueQuality | null;
+  staffSales: StaffSalesRow[];
+  retentionCohorts: CohortRow[];
+  lapsed: LapsedBucket[];
+  scheduleHealth: ScheduleHealth | null;
+  membershipPlans: MembershipPlanRow[];
 }
 
 export interface TenantMeta {

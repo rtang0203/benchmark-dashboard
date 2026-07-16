@@ -108,6 +108,45 @@ async function main() {
     assertEqual(otherRevenue.data.sale_type, "gift_card_adjustment", "other revenue sale type");
     assertEqual(otherRevenue.data.line_item_type, "Gift Card Adjustment", "other revenue item type");
 
+    const genericGratuityCsv = [
+      "Line ID,Sale Date,Line Item Type,Net Amount",
+      "generic-gratuity-1,2026-07-10,Gratuity,15",
+    ].join("\n");
+    result = await ingestCsv({ tenantId, operatorId, filename: "generic-gratuity.csv", templateId: "generic", recordType: "transactions", csvText: genericGratuityCsv, columnMap: {} });
+    assertEqual(result.rowsError, 0, "generic gratuity row errors");
+    const genericGratuity = await supabase.from("transaction_lines").select("raw_service_name").eq("tenant_id", tenantId).eq("external_id", "generic-gratuity-1").single<{ raw_service_name: string }>();
+    if (genericGratuity.error || !genericGratuity.data) throw new Error("Generic gratuity transaction missing.");
+    assertEqual(genericGratuity.data.raw_service_name, "Gratuity", "generic gratuity line type");
+
+    const genericOtherCsv = [
+      "Line ID,Sale Date,Line Item Type,Net Amount",
+      "generic-other-1,2026-07-10,,5",
+    ].join("\n");
+    result = await ingestCsv({ tenantId, operatorId, filename: "generic-other.csv", templateId: "generic", recordType: "transactions", csvText: genericOtherCsv, columnMap: {} });
+    assertEqual(result.rowsError, 0, "generic other row errors");
+    const genericOther = await supabase.from("transaction_lines").select("raw_service_name").eq("tenant_id", tenantId).eq("external_id", "generic-other-1").single<{ raw_service_name: string }>();
+    if (genericOther.error || !genericOther.data) throw new Error("Generic fallback transaction missing.");
+    assertEqual(genericOther.data.raw_service_name, "Other", "generic fallback name");
+
+    const invalidRecoveryCsv = [
+      "Line ID,Sale Date,Line Item Type,Net Amount",
+      "generic-recovery-1,not-a-date,Service,25",
+    ].join("\n");
+    const failedRecovery = await ingestCsv({ tenantId, operatorId, filename: "generic-recovery-invalid.csv", templateId: "generic", recordType: "transactions", csvText: invalidRecoveryCsv, columnMap: {} });
+    assertEqual(failedRecovery.rowsError, 1, "invalid recovery row errors");
+
+    const validRecoveryCsv = [
+      "Line ID,Sale Date,Line Item Type,Net Amount",
+      "generic-recovery-1,2026-07-10,Service,25",
+    ].join("\n");
+    result = await ingestCsv({ tenantId, operatorId, filename: "generic-recovery-valid.csv", templateId: "generic", recordType: "transactions", csvText: validRecoveryCsv, columnMap: {} });
+    assertEqual(result.rowsError, 0, "valid recovery row errors");
+    const recoveredTransaction = await supabase.from("transaction_lines").select("id").eq("tenant_id", tenantId).eq("external_id", "generic-recovery-1").single();
+    if (recoveredTransaction.error || !recoveredTransaction.data) throw new Error("Recovered transaction missing.");
+    const recoveredError = await supabase.from("import_errors").select("resolved").eq("import_id", failedRecovery.importId).single<{ resolved: boolean }>();
+    if (recoveredError.error || !recoveredError.data) throw new Error("Recovered import error missing.");
+    assertEqual(recoveredError.data.resolved, true, "recovered import error resolved");
+
     const toxCatalog = await supabase.from("service_catalog").select("id").eq("category", "tox").limit(1).single<{ id: string }>();
     if (toxCatalog.error || !toxCatalog.data) throw new Error(toxCatalog.error?.message ?? "tox catalog missing");
     const mapping = await supabase.rpc("map_service_aliases", {

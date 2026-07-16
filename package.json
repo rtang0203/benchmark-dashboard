@@ -7,13 +7,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "seed": "tsx scripts/seed.ts",
     "invite": "tsx scripts/invite.ts",
     "rls-check": "tsx scripts/rls-check.ts",
     "recompute-check": "tsx scripts/recompute-check.ts",
     "import-fixture-check": "tsx scripts/import-fixture-check.ts",
     "tenant-create-check": "tsx scripts/tenant-create-check.ts",
-    "market-intel-check": "tsx scripts/market-intel-check.ts"
+    "market-intel-check": "tsx scripts/market-intel-check.ts",
+    "recompute": "tsx scripts/recompute.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",

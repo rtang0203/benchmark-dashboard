@@ -121,6 +121,24 @@ function parseTimeToMinutes(time: string): number | null {
   return hours * 60 + minutes;
 }
 
+function coalesceTransactionRawServiceName(row: RawRow): void {
+  row["Item Name"] =
+    (row["Item Name"] ?? "").trim() ||
+    (row["Service Name"] ?? "").trim() ||
+    (row["Retail Product Name"] ?? "").trim() ||
+    (row["Membership Name"] ?? "").trim() ||
+    (row["Package Name"] ?? "").trim() ||
+    (row["Line Item Type"] ?? "").trim() ||
+    "Other";
+}
+
+function genericPreprocess(rows: RawRow[], recordType: ImportRecordType): RawRow[] {
+  if (recordType === "transactions") {
+    for (const row of rows) coalesceTransactionRawServiceName(row);
+  }
+  return rows;
+}
+
 function boulevardPreprocess(rows: RawRow[], recordType: ImportRecordType): RawRow[] {
   const filtered: RawRow[] = [];
 
@@ -151,15 +169,7 @@ function boulevardPreprocess(rows: RawRow[], recordType: ImportRecordType): RawR
     }
 
     if (recordType === "transactions") {
-      // Coalesce known sale names; otherwise preserve Boulevard's line-item type as an other-revenue adjustment.
-      row["Item Name"] =
-        (row["Item Name"] ?? "").trim() ||
-        (row["Service Name"] ?? "").trim() ||
-        (row["Retail Product Name"] ?? "").trim() ||
-        (row["Membership Name"] ?? "").trim() ||
-        (row["Package Name"] ?? "").trim() ||
-        (row["Line Item Type"] ?? "").trim() ||
-        "Other";
+      coalesceTransactionRawServiceName(row);
     }
 
     if (recordType === "memberships" && "Memberships membership_id" in row) {
@@ -229,6 +239,7 @@ export const templates: Record<CsvTemplateId, CsvTemplate> = {
       paused: "paused",
       cancelled_member: "cancelled",
     },
+    preprocess: genericPreprocess,
   },
   boulevard: {
     id: "boulevard",

@@ -10,6 +10,7 @@ import type {
   RecommendationCategory,
   RecommendationEffort,
   RecommendationStatus,
+  ScheduleHealth,
   ServiceCatalogEntry,
   ServiceCatalogItem,
   ServiceCategoryRevenue,
@@ -20,6 +21,7 @@ import type {
   Tier,
   UserRole,
 } from "@/lib/types";
+import { NON_OPERATING_CATEGORIES } from "@/lib/serviceCategories";
 
 type ProfileRow = {
   id: string;
@@ -71,6 +73,8 @@ type PeriodRow = {
 type ServiceRow = PeriodRow & {
   category: string;
   revenue: number | string;
+  gross: number | string;
+  discount: number | string;
 };
 
 type EquipmentMetricRow = PeriodRow & {
@@ -284,78 +288,93 @@ function toServiceCatalogItem(row: ServiceCatalogItemRow): ServiceCatalogItem {
     description: row.description,
   };
 }
-export async function getMarketIntelData(tenantId: string, viewer?: AppUser): Promise<MarketIntelData> {
-  if (viewer) assertTenantAccess(viewer, tenantId);
+function normalizeMetroKey(value: string) {
+  return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export async function getMarketIntelData(tenantId: string, viewer: AppUser): Promise<MarketIntelData> {
+  assertTenantAccess(viewer, tenantId);
   const supabase = await createClient();
-  const empty: MarketIntelData = {
-    coverage: { trackedCompetitors: 0, crawledCompetitors: 0, pricedCompetitors: 0, staleCompetitors: 0, latestSuccessfulCrawlAt: null },
-    competitors: [], offerings: [], changes: [], tenantServiceCatalogIds: [], serviceGapAvailable: false,
-  };
-  const { data: tracking, error: trackingError } = await supabase
-    .from("tenant_competitors")
-    .select("competitor_id, competitors(id, name, website, ig_handle)")
-    .eq("tenant_id", tenantId)
-    .eq("tracked", true);
-  if (trackingError || !tracking?.length) return empty;
-  const competitorRows = tracking as unknown as { competitor_id: string; competitors: { id: string; name: string; website: string | null; ig_handle: string | null } | null }[];
-  const competitorIds = competitorRows.map((row) => row.competitor_id);
-  const [runsResult, offeringResult, reviewsResult, websiteResult, eventsResult, aliasesResult] = await Promise.all([
-    supabase.from("competitor_crawl_runs").select("competitor_id, status, completed_at").in("competitor_id", competitorIds).order("completed_at", { ascending: false }),
-    supabase.from("competitor_current_offerings").select("*").in("competitor_id", competitorIds),
-    supabase.from("competitor_snapshots").select("competitor_id, payload, captured_at").in("competitor_id", competitorIds).eq("kind", "reviews").order("captured_at", { ascending: false }),
-    supabase.from("competitor_snapshots").select("competitor_id, payload, captured_at").in("competitor_id", competitorIds).eq("kind", "website").order("captured_at", { ascending: false }),
-    supabase.from("market_events").select("id, competitor_id, event_type, occurred_at, detail").eq("tenant_id", tenantId).gte("occurred_at", new Date(Date.now() - 90 * 86400000).toISOString()).in("event_type", ["competitor_offering_added", "competitor_offer_added", "competitor_price_changed"]).order("occurred_at", { ascending: false }),
+  const since = new Date(Date.now() - 90 * 86400000).toISOString();
+  const [locationResult, eventsResult, aliasesResult, competitorsResult, runsResult, offeringResult] = await Promise.all([
+    supabase.from("locations").select("metro").eq("tenant_id", tenantId).eq("is_primary", true).maybeSingle<{ metro: string | null }>(),
+    supabase.from("competitor_events").select("id, competitor_id, event_type, occurred_at, detail").gte("occurred_at", since).order("occurred_at", { ascending: false }),
     supabase.from("service_aliases").select("service_catalog_id").eq("tenant_id", tenantId).not("service_catalog_id", "is", null),
+    supabase.from("competitors").select("id, name, website, ig_handle, rating, review_count, booking_platform, competitor_markets(metro_key)"),
+    supabase.from("competitor_crawl_runs").select("competitor_id, status, completed_at").order("completed_at", { ascending: false }),
+    supabase.from("competitor_offerings").select("*"),
   ]);
-  const latestRun = new Map<string, { status: "complete" | "partial" | "failed"; completed_at: string | null }>();
-  for (const row of (runsResult.data ?? []) as { competitor_id: string; status: "complete" | "partial" | "failed"; completed_at: string | null }[]) {
+  const firstError = [locationResult.error, eventsResult.error, aliasesResult.error, competitorsResult.error, runsResult.error, offeringResult.error].find((error) => error);
+  if (firstError) throw new Error(firstError.message);
+
+  const latestRun = new Map<string, { status: "processing" | "complete" | "partial" | "failed"; completed_at: string | null }>();
+  for (const row of (runsResult.data ?? []) as { competitor_id: string; status: "processing" | "complete" | "partial" | "failed"; completed_at: string | null }[]) {
     if (!latestRun.has(row.competitor_id)) latestRun.set(row.competitor_id, row);
   }
-  const reviews = new Map<string, Record<string, unknown>>();
-  for (const row of (reviewsResult.data ?? []) as { competitor_id: string; payload: Record<string, unknown> }[]) if (!reviews.has(row.competitor_id)) reviews.set(row.competitor_id, row.payload);
-  const websites = new Map<string, Record<string, unknown>>();
-  for (const row of (websiteResult.data ?? []) as { competitor_id: string; payload: Record<string, unknown> }[]) if (!websites.has(row.competitor_id)) websites.set(row.competitor_id, row.payload);
+  const freshnessCutoff = Date.now() - 14 * 86400000;
   const offerings = ((offeringResult.data ?? []) as Record<string, unknown>[]).map((row) => ({
-    id: String(row.id), competitorId: String(row.competitor_id), offeringType: row.offering_type as MarketIntelData["offerings"][number]["offeringType"],
-    displayName: String(row.display_name), qualifier: row.qualifier as string | null, serviceCatalogId: row.service_catalog_id as string | null,
-    priceType: row.price_type as MarketIntelData["offerings"][number]["priceType"], amountMinMinor: row.amount_min_minor === null ? null : Number(row.amount_min_minor),
-    amountMaxMinor: row.amount_max_minor === null ? null : Number(row.amount_max_minor), currency: row.currency as string | null,
-    priceUnit: row.price_unit as MarketIntelData["offerings"][number]["priceUnit"], packageQuantity: row.package_quantity === null ? null : Number(row.package_quantity),
-    originalAmountMinor: row.original_amount_minor === null ? null : Number(row.original_amount_minor), validFrom: row.valid_from as string | null,
-    validThrough: row.valid_through as string | null, priceDisplay: row.price_display as string | null, sourceUrl: String(row.source_url),
-    evidenceText: String(row.evidence_text), observedAt: String(row.observed_at), isFresh: Boolean(row.is_fresh),
+    id: String(row.id),
+    competitorId: String(row.competitor_id),
+    offeringType: row.offering_type as MarketIntelData["offerings"][number]["offeringType"],
+    displayName: String(row.display_name),
+    qualifier: row.qualifier as string | null,
+    serviceCatalogId: row.service_catalog_id as string | null,
+    priceType: row.price_type as MarketIntelData["offerings"][number]["priceType"],
+    amountMinMinor: row.amount_min_minor === null ? null : Number(row.amount_min_minor),
+    amountMaxMinor: row.amount_max_minor === null ? null : Number(row.amount_max_minor),
+    currency: row.currency as string | null,
+    priceUnit: row.price_unit as MarketIntelData["offerings"][number]["priceUnit"],
+    packageQuantity: row.package_quantity === null ? null : Number(row.package_quantity),
+    originalAmountMinor: row.original_amount_minor === null ? null : Number(row.original_amount_minor),
+    validFrom: row.valid_from as string | null,
+    validThrough: row.valid_through as string | null,
+    priceDisplay: row.price_display as string | null,
+    sourceUrl: String(row.source_url),
+    evidenceText: String(row.evidence_text),
+    observedAt: String(row.last_seen_at),
+    isFresh: new Date(String(row.last_seen_at)).getTime() >= freshnessCutoff,
   }));
-  const competitors = competitorRows.flatMap((row) => {
-    if (!row.competitors) return [];
-    const run = latestRun.get(row.competitor_id);
-    const review = reviews.get(row.competitor_id);
-    const website = websites.get(row.competitor_id);
-    return [{ id: row.competitors.id, name: row.competitors.name, website: row.competitors.website, igHandle: row.competitors.ig_handle,
-      rating: typeof review?.rating === "number" ? review.rating : null, reviewCount: typeof review?.review_count === "number" ? review.review_count : null,
-      bookingPlatform: typeof website?.booking_platform === "string" ? website.booking_platform : null, crawlStatus: run?.status ?? null, crawledAt: run?.completed_at ?? null }];
+  const competitors = ((competitorsResult.data ?? []) as Array<{
+    id: string; name: string; website: string | null; ig_handle: string | null;
+    rating: number | null; review_count: number | null; booking_platform: string | null;
+    competitor_markets: { metro_key: string }[] | { metro_key: string } | null;
+  }>).map((row) => {
+    const run = latestRun.get(row.id);
+    const marketRows = Array.isArray(row.competitor_markets) ? row.competitor_markets : row.competitor_markets ? [row.competitor_markets] : [];
+    return {
+      id: row.id,
+      name: row.name,
+      website: row.website,
+      igHandle: row.ig_handle,
+      rating: row.rating,
+      reviewCount: row.review_count,
+      bookingPlatform: row.booking_platform,
+      crawlStatus: run?.status ?? null,
+      crawledAt: run?.completed_at ?? null,
+      metroKeys: marketRows.map((market) => normalizeMetroKey(market.metro_key)).filter(Boolean),
+    };
   });
-  const freshCompetitorIds = new Set(offerings.filter((row) => row.isFresh).map((row) => row.competitorId));
-  const latestSuccessfulCrawlAt = [...latestRun.values()].filter((row) => row.status !== "failed" && row.completed_at).map((row) => row.completed_at!).sort().at(-1) ?? null;
-  const tenantServiceCatalogIds = Array.from(new Set((aliasesResult.data ?? []).map((row) => String(row.service_catalog_id))));
+  const metroName = locationResult.data?.metro?.trim();
+  const tenantMetro = metroName ? { name: metroName, key: normalizeMetroKey(metroName) } : null;
+  const tenantServiceCatalogIds = Array.from(new Set((aliasesResult.data ?? []).flatMap((row) => row.service_catalog_id ? [String(row.service_catalog_id)] : [])));
   return {
-    coverage: { trackedCompetitors: competitors.length, crawledCompetitors: latestRun.size, pricedCompetitors: freshCompetitorIds.size, staleCompetitors: new Set(offerings.filter((row) => !row.isFresh).map((row) => row.competitorId)).size, latestSuccessfulCrawlAt },
-    competitors, offerings,
+    competitors,
+    offerings,
     changes: ((eventsResult.data ?? []) as { id: string; competitor_id: string | null; event_type: MarketIntelData["changes"][number]["eventType"]; occurred_at: string; detail: Record<string, unknown> }[]).map((row) => ({ id: row.id, competitorId: row.competitor_id, eventType: row.event_type, occurredAt: row.occurred_at, detail: row.detail })),
-    tenantServiceCatalogIds, serviceGapAvailable: tenantServiceCatalogIds.length > 0,
+    tenantServiceCatalogIds,
+    serviceGapAvailable: tenantServiceCatalogIds.length > 0,
+    tenantMetro,
   };
 }
 
 
-export async function getTenantData(tenantId: string, viewer?: AppUser): Promise<TenantData | null> {
+export async function getTenantData(tenantId: string, viewer: AppUser): Promise<TenantData | null> {
+  assertTenantAccess(viewer, tenantId);
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
   const monthStart = today.slice(0, 8) + "01";
 
-  if (viewer) {
-    assertTenantAccess(viewer, tenantId);
-  }
-
-  const [tenantResult, summaryResult, weeklyResult, serviceResult, equipmentResult, staffResult, recommendationResult, servicesCatalogResult, exitIntentResult, marketIntel] =
+  const [tenantResult, summaryResult, weeklyResult, serviceResult, equipmentResult, staffResult, recommendationResult, servicesCatalogResult, exitIntentResult, marketIntel, cohortsResult, lapsedResult, cancelPatternsResult, bookingResult, scheduleResult, membershipPlanResult, staffSalesResult] =
     await Promise.all([
       supabase.from("tenants").select("id, slug, name, tier").eq("id", tenantId).single<TenantRow>(),
       supabase
@@ -374,7 +393,7 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
         .limit(12),
       supabase
         .from("service_revenue")
-        .select("period, category, revenue")
+        .select("period, category, revenue, gross, discount")
         .eq("tenant_id", tenantId)
         .order("period", { ascending: false })
         .order("revenue", { ascending: false })
@@ -412,6 +431,13 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
         .limit(1)
         .maybeSingle<{ intent: "no" | "maybe_3_5yr" | "yes_24mo"; set_at: string }>(),
       getMarketIntelData(tenantId, viewer),
+      supabase.from("patient_cohorts").select("*").eq("tenant_id", tenantId).order("cohort_month", { ascending: false }).limit(12),
+      supabase.from("lapsed_patients").select("*").eq("tenant_id", tenantId),
+      supabase.from("cancellation_patterns").select("*").eq("tenant_id", tenantId).order("day_of_week", { ascending: true }),
+      supabase.from("booking_forecast").select("*").eq("tenant_id", tenantId).order("week_start", { ascending: true }),
+      supabase.from("schedule_insights").select("*").eq("tenant_id", tenantId).maybeSingle(),
+      supabase.from("membership_plan_summary").select("*").eq("tenant_id", tenantId).order("plan_name", { ascending: true }),
+      supabase.from("staff_sales").select("*").eq("tenant_id", tenantId).order("period", { ascending: false }).order("revenue", { ascending: false }),
     ]);
 
   if (
@@ -433,7 +459,8 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
   const tenant = tenantResult.data as TenantRow;
   const summary = summaryResult.data as SummaryRow;
   const weeklyRows = ((weeklyResult.data ?? []) as WeeklyRow[]).slice().reverse();
-  const serviceRows = latestPeriod((serviceResult.data ?? []) as ServiceRow[]);
+  const allServiceRows = (serviceResult.data ?? []) as ServiceRow[];
+  const serviceRows = latestPeriod(allServiceRows);
   const equipmentRows = latestPeriod((equipmentResult.data ?? []) as EquipmentMetricRow[]);
   const staffRows = latestPeriod((staffResult.data ?? []) as StaffMetricRow[]);
   const recommendationRows = ((recommendationResult.data ?? []) as RecommendationRow[]).filter(
@@ -443,6 +470,8 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
   const services: ServiceCategoryRevenue[] = serviceRows.map((row) => ({
     category: row.category,
     revenue: numberValue(row.revenue),
+    gross: numberValue(row.gross),
+    discount: numberValue(row.discount),
   }));
 
   const fullEquipment: EquipmentRow[] = equipmentRows.map((row) => ({
@@ -464,10 +493,10 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
   }));
 
   const fullRecommendations = recommendationRows.map(toRecommendation);
-  const isAdmin = viewer?.role === "admin";
+  const isAdmin = viewer.role === "admin";
   const effectiveTier = isAdmin ? "growth" : tenant.tier;
   const equipmentAllowed = isAdmin || canAccessFeature(effectiveTier, "equipment_pl");
-  const staffAllowed = (isAdmin || canAccessFeature(effectiveTier, "staff_comp")) && viewer?.role !== "staff";
+  const staffAllowed = (isAdmin || canAccessFeature(effectiveTier, "staff_comp")) && viewer.role !== "staff";
   const recommendationsAllowed = isAdmin || canAccessFeature(effectiveTier, "recommendations");
 
   const noShowAndCancelled = summary.no_show + summary.cancelled;
@@ -551,6 +580,50 @@ export async function getTenantData(tenantId: string, viewer?: AppUser): Promise
     exitIntent: exitIntentResult.data
       ? { intent: exitIntentResult.data.intent, setAt: exitIntentResult.data.set_at }
       : null,
+    revenueQuality: (() => {
+      if (allServiceRows.length === 0) return null;
+      const lp = latestPeriod(allServiceRows);
+      const gross = lp.reduce((s, r) => s + numberValue(r.gross), 0);
+      const discounts = lp.reduce((s, r) => s + numberValue(r.discount), 0);
+      const net = lp.reduce((s, r) => s + numberValue(r.revenue), 0);
+      const operatingNet = lp.filter((r) => !NON_OPERATING_CATEGORIES[r.category]).reduce((s, r) => s + numberValue(r.revenue), 0);
+      const nonOperatingNet = net - operatingNet;
+      const distinctPeriods = [...new Set(allServiceRows.map((r) => r.period))].sort().reverse().slice(0, 6);
+      const trend = allServiceRows
+        .filter((r) => distinctPeriods.includes(r.period))
+        .map((r) => ({ period: r.period, category: r.category, revenue: numberValue(r.revenue) }));
+      return { period: lp[0].period, gross, discounts, net, operatingNet, nonOperatingNet, trend };
+    })(),
+    staffSales: (() => {
+      const rows = (staffSalesResult.data ?? []) as { period: string; staff_name: string; revenue: number | string; gross: number | string; discount: number | string; transactions: number; patients: number }[];
+      const latest = latestPeriod(rows as Array<{ period: string } & typeof rows[number]>);
+      return latest.map((r) => ({ name: r.staff_name, revenue: numberValue(r.revenue), gross: numberValue(r.gross), discount: numberValue(r.discount), transactions: r.transactions, patients: r.patients }));
+    })(),
+    retentionCohorts: ((cohortsResult.data ?? []) as { cohort_month: string; cohort_size: number; returned_30: number | null; returned_60: number | null; returned_90: number | null; returned_180: number | null }[]).map((r) => ({
+      cohortMonth: r.cohort_month, cohortSize: r.cohort_size, returned30: r.returned_30, returned60: r.returned_60, returned90: r.returned_90, returned180: r.returned_180,
+    })),
+    lapsed: ((lapsedResult.data ?? []) as { bucket: "90_179" | "180_364" | "365_plus"; patient_count: number; prior_year_spend: number | string }[]).map((r) => ({
+      bucket: r.bucket, patientCount: r.patient_count, priorYearSpend: numberValue(r.prior_year_spend),
+    })),
+    scheduleHealth: (() => {
+      const si = scheduleResult.data as { cancelled_no_rebook_count: number; cancelled_no_rebook_prior_spend: number | string } | null;
+      const dow = ((cancelPatternsResult.data ?? []) as { day_of_week: number; cancelled: number; completed: number }[]).map((r) => ({
+        dayOfWeek: r.day_of_week, cancelled: r.cancelled, completed: r.completed,
+      }));
+      const fb = ((bookingResult.data ?? []) as { week_start: string; booked: number }[]).map((r) => ({
+        weekStart: r.week_start, booked: r.booked,
+      }));
+      if (!si && dow.length === 0 && fb.length === 0) return null;
+      return {
+        cancelledNoRebookCount: si?.cancelled_no_rebook_count ?? 0,
+        cancelledNoRebookPriorSpend: numberValue(si?.cancelled_no_rebook_prior_spend),
+        byDayOfWeek: dow,
+        forwardBookings: fb,
+      } satisfies ScheduleHealth;
+    })(),
+    membershipPlans: ((membershipPlanResult.data ?? []) as { plan_name: string; active: number; paused: number; cancelled: number; new_this_month: number }[]).map((r) => ({
+      planName: r.plan_name, active: r.active, paused: r.paused, cancelled: r.cancelled, newThisMonth: r.new_this_month,
+    })),
   };
 }
 
@@ -590,6 +663,7 @@ export async function getDataConsoleData(tenantId: string, viewer: AppUser): Pro
       .from("import_errors")
       .select("id, row_number, raw, error, resolved, import_logs!inner(tenant_id)")
       .eq("import_logs.tenant_id", tenantId)
+      .eq("resolved", false)
       .order("row_number", { ascending: true })
       .limit(50),
     getUnmappedServiceNames(tenantId),

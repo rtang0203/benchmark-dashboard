@@ -18,3 +18,5 @@ export const serviceCategoryLabels: Record<string, string> = {
 export function serviceCategoryLabel(category: string) {
   return serviceCategoryLabels[category] ?? category;
 }
+
+export const NON_OPERATING_CATEGORIES: Record<string, true> = { gift_card: true, account_credit: true, gratuity: true };

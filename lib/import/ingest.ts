@@ -598,8 +598,8 @@ export async function ingestCsv(input: IngestCsvInput): Promise<IngestCsvResult>
   if (rowsOk > 0) {
     const rollups = await supabase.rpc("recompute_rollups", { p_tenant_id: input.tenantId });
     if (rollups.error) throw new Error(rollups.error.message);
-    const serviceRevenue = await supabase.rpc("refresh_service_revenue", { p_tenant_id: input.tenantId });
-    if (serviceRevenue.error) throw new Error(serviceRevenue.error.message);
+    const recoveredErrors = await supabase.rpc("resolve_recovered_import_errors", { p_tenant_id: input.tenantId });
+    if (recoveredErrors.error) throw new Error(recoveredErrors.error.message);
   }
 
   return { importId, rowsTotal: rows.length, rowsOk, rowsError, status: "complete" };

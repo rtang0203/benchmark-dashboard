@@ -4,7 +4,7 @@ config({ path: ".env.local" });
 import { createClient } from "@supabase/supabase-js";
 import type { UserRole } from "../lib/types";
 
-const usage = 'Usage: npm run invite -- --email a@b.com --name "Casey Morgan" --role owner --tenant lumiere';
+const usage = 'Usage: npm run invite -- --email a@b.com --name "Casey Morgan" --role owner --tenant the-skin-clinic';
 const roles: Record<UserRole, true> = { admin: true, owner: true, staff: true };
 const args = new Map<string, string>();
 
@@ -56,7 +56,7 @@ async function main() {
   if (checkedRole !== "admin") {
     const tenantResult = await supabase.from("tenants").select("id").eq("slug", checkedTenantSlug).single();
     if (tenantResult.error || !tenantResult.data) {
-      console.error(`Tenant ${checkedTenantSlug} was not found. Run npm run seed first.`);
+      console.error(`Tenant ${checkedTenantSlug} was not found. Create it through /admin/tenants.`);
       process.exit(1);
     }
     tenantId = tenantResult.data.id as string;
