@@ -20,6 +20,31 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Competitor Market Intel worker
+
+This repository owns global competitor discovery, website pricing crawling,
+evidence archives, and Market Intel persistence. The worker is an
+operator-triggered Python command; Next.js development and builds do not run it.
+
+```bash
+python3 -m venv venv
+venv/bin/pip3 install -r requirements.txt
+venv/bin/python3 -m playwright install chromium
+
+# Crawl every tenant primary-location metro.
+venv/bin/python3 scripts/competitor-scrape.py --force
+
+# Seed and crawl explicit global markets.
+venv/bin/python3 scripts/competitor-scrape.py --metro "Chicago, IL" --force
+venv/bin/python3 scripts/competitor-scrape.py --metro "Chicago, IL" --metro "Milwaukee, WI" --force
+```
+
+`--mock` is restricted to a local Supabase URL and cannot write fixtures to the
+shared remote project. Use `npm run market-intel-check` for remote-safe
+integration coverage. See
+`docs/COMPETITOR_INTEL_WORKER_RELOCATION_SPEC.md` for the ownership and cutover
+contract.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
