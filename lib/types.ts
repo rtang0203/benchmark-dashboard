@@ -118,6 +118,7 @@ export interface ImportLogRow {
 
 export interface ImportErrorRow {
   id: string;
+  importId: string;
   rowNumber: number;
   raw: Record<string, unknown>;
   error: string;
@@ -150,6 +151,7 @@ export interface MarketCompetitor {
   bookingPlatform: string | null;
   crawlStatus: "processing" | "complete" | "partial" | "failed" | null;
   crawledAt: string | null;
+  latestCompleteCrawledAt: string | null;
   metroKeys: string[];
 }
 export interface MarketOffering {
@@ -159,6 +161,7 @@ export interface MarketOffering {
   displayName: string;
   qualifier: string | null;
   serviceCatalogId: string | null;
+  serviceCatalog: { id: string; name: string; category: string } | null;
   priceType: "none" | "fixed" | "from" | "range";
   amountMinMinor: number | null;
   amountMaxMinor: number | null;
@@ -172,7 +175,6 @@ export interface MarketOffering {
   sourceUrl: string;
   evidenceText: string;
   observedAt: string;
-  isFresh: boolean;
 }
 export interface MarketChangeEvent {
   id: string;
@@ -186,6 +188,7 @@ export interface MarketIntelData {
   offerings: MarketOffering[];
   changes: MarketChangeEvent[];
   tenantServiceCatalogIds: string[];
+  tenantServiceCatalog: { id: string; name: string; category: string }[];
   serviceGapAvailable: boolean;
   tenantMetro: { name: string; key: string } | null;
 }
@@ -209,6 +212,12 @@ export interface ScheduleHealth {
 }
 export interface MembershipPlanRow { planName: string; active: number; paused: number; cancelled: number; newThisMonth: number; }
 
+export interface DataHealth {
+  latestImportFinishedAt: string | null;
+  unresolvedImportErrors: number;
+  unmappedRevenue: number;
+}
+
 export interface TenantData {
   tenantId: string;
   id: string;
@@ -216,6 +225,7 @@ export interface TenantData {
   tier: Tier;
   kpis: Kpis;
   revenueByWeek: WeekPoint[];
+  dataHealth: DataHealth;
   newPatients: NewPatientsSummary;
   newPatientsByWeek: NewPatientWeek[];
   equipment: EquipmentRow[] | null;

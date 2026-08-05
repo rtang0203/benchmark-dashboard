@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "crypto";
 import Papa from "papaparse";
 import { createServiceClient } from "@/lib/supabase/service";
 import { validateMappedHeaders } from "@/lib/import/pii";
-import { getTemplate, resolveColumnMap, requiredFields, type ColumnMap, type CsvTemplateId, type ImportRecordType } from "@/lib/import/templates";
+import { compatibleRecordTypes, getTemplate, missingRequiredFieldMappings, resolveColumnMap, requiredFields, type ColumnMap, type CsvTemplateId, type ImportRecordType } from "@/lib/import/templates";
 
 export interface IngestCsvInput {
   tenantId: string;
@@ -24,6 +24,7 @@ export interface IngestCsvResult {
 }
 
 type RawRow = Record<string, string>;
+type SourceRow = RawRow & { [SOURCE_ROW_NUMBER]: number };
 
 type SupabaseService = ReturnType<typeof createServiceClient>;
 
@@ -70,11 +71,13 @@ function cachedValue<T>(cache: Map<string, Promise<T>>, key: string, loader: () 
   return pending;
 }
 
+const SOURCE_ROW_NUMBER = Symbol("sourceRowNumber");
+
 type PreparedEvent = {
   externalId: string | null;
-  index: number;
+  sourceRowNumber: number;
   payload: Record<string, unknown>;
-  row: RawRow;
+  row: SourceRow;
 };
 
 const EVENT_WRITE_CHUNK_SIZE = 250;
@@ -343,7 +346,7 @@ function validateRequired(row: RawRow, columnMap: ColumnMap, recordType: ImportR
   }
 }
 
-async function prepareAppointment(supabase: SupabaseService, cache: ImportCache, tenantId: string, importId: string, salt: string, row: RawRow, columnMap: ColumnMap, templateId: CsvTemplateId, index: number): Promise<PreparedEvent> {
+async function prepareAppointment(supabase: SupabaseService, cache: ImportCache, tenantId: string, importId: string, salt: string, row: SourceRow, columnMap: ColumnMap, templateId: CsvTemplateId, sourceRowNumber: number): Promise<PreparedEvent> {
   validateRequired(row, columnMap, "appointments");
   const scheduledAt = parseDate(get(row, columnMap, "scheduledAt"), "scheduledAt");
   const patientId = await cachedPatient(cache, supabase, tenantId, salt, get(row, columnMap, "patientIdentifier"), scheduledAt.slice(0, 10));
@@ -351,7 +354,7 @@ async function prepareAppointment(supabase: SupabaseService, cache: ImportCache,
   const providerId = await cachedValue(cache.providers, `${tenantId}\u0000${normalizeName(providerName)}`, () => findProvider(supabase, tenantId, providerName));
   const externalId = get(row, columnMap, "externalId") || null;
   return {
-    externalId, index, row,
+    externalId, sourceRowNumber, row,
     payload: {
       tenant_id: tenantId, patient_id: patientId, provider_id: providerId,
       external_id: externalId, scheduled_at: scheduledAt,
@@ -362,7 +365,7 @@ async function prepareAppointment(supabase: SupabaseService, cache: ImportCache,
   };
 }
 
-async function prepareTransaction(supabase: SupabaseService, cache: ImportCache, tenantId: string, importId: string, salt: string, row: RawRow, columnMap: ColumnMap, index: number): Promise<PreparedEvent> {
+async function prepareTransaction(supabase: SupabaseService, cache: ImportCache, tenantId: string, importId: string, salt: string, row: SourceRow, columnMap: ColumnMap, sourceRowNumber: number): Promise<PreparedEvent> {
   validateRequired(row, columnMap, "transactions");
   const occurredAt = parseDate(get(row, columnMap, "occurredAt"), "occurredAt");
   const patientIdentifier = get(row, columnMap, "patientIdentifier");
@@ -385,7 +388,7 @@ async function prepareTransaction(supabase: SupabaseService, cache: ImportCache,
   if (netAmount === null) throw new Error("netAmount is required.");
   return {
     externalId: get(row, columnMap, "externalId") || null,
-    index, row,
+    sourceRowNumber, row,
     payload: {
       tenant_id: tenantId, appointment_id: appointmentId, patient_id: patientId,
       provider_id: providerId, occurred_at: occurredAt, raw_service_name: rawServiceName,
@@ -399,14 +402,14 @@ async function prepareTransaction(supabase: SupabaseService, cache: ImportCache,
   };
 }
 
-async function prepareMembership(supabase: SupabaseService, cache: ImportCache, tenantId: string, importId: string, salt: string, row: RawRow, columnMap: ColumnMap, templateId: CsvTemplateId, index: number): Promise<PreparedEvent> {
+async function prepareMembership(supabase: SupabaseService, cache: ImportCache, tenantId: string, importId: string, salt: string, row: SourceRow, columnMap: ColumnMap, templateId: CsvTemplateId, sourceRowNumber: number): Promise<PreparedEvent> {
   validateRequired(row, columnMap, "memberships");
   const startedAt = parseDateOnly(get(row, columnMap, "startedAt"), "startedAt");
   const patientId = await cachedPatient(cache, supabase, tenantId, salt, get(row, columnMap, "patientIdentifier"), startedAt);
   const mrrAmount = parseNumber(get(row, columnMap, "mrrAmount"), "mrrAmount") ?? 0;
   const endedAt = get(row, columnMap, "endedAt") ? parseDateOnly(get(row, columnMap, "endedAt"), "endedAt") : null;
   return {
-    externalId: null, index, row,
+    externalId: null, sourceRowNumber, row,
     payload: {
       tenant_id: tenantId, patient_id: patientId, plan_name: get(row, columnMap, "planName"),
       mrr_amount: mrrAmount, started_at: startedAt, ended_at: endedAt,
@@ -446,7 +449,7 @@ async function bulkWriteEvents(
     if (error) {
       for (const event of upsertable) {
         const { error: rowError } = await supabase.from(table).upsert(event.payload, { onConflict: conflictKey });
-        if (rowError) errors.push({ row_number: event.index + 2, raw: sanitize(event.row, columnMap), error: rowError.message });
+        if (rowError) errors.push({ row_number: event.sourceRowNumber, raw: sanitize(event.row, columnMap), error: rowError.message });
         else ok += 1;
       }
     } else {
@@ -459,7 +462,7 @@ async function bulkWriteEvents(
     if (error) {
       for (const event of insertOnly) {
         const { error: rowError } = await supabase.from(table).insert(event.payload);
-        if (rowError) errors.push({ row_number: event.index + 2, raw: sanitize(event.row, columnMap), error: rowError.message });
+        if (rowError) errors.push({ row_number: event.sourceRowNumber, raw: sanitize(event.row, columnMap), error: rowError.message });
         else ok += 1;
       }
     } else {
@@ -474,11 +477,13 @@ export async function ingestCsv(input: IngestCsvInput): Promise<IngestCsvResult>
   const supabase = createServiceClient();
   const template = getTemplate(input.templateId);
   const parsed = Papa.parse<RawRow>(input.csvText, { header: true, skipEmptyLines: true, transformHeader: (header) => header.trim() });
-  let rows = parsed.data.filter((row) => Object.values(row).some((value) => String(value ?? "").trim()));
+  let rows: SourceRow[] = parsed.data
+    .filter((row) => Object.values(row).some((value) => String(value ?? "").trim()))
+    .map((row, index) => Object.assign(row, { [SOURCE_ROW_NUMBER]: index + 2 }));
 
   // Apply template-specific preprocessing (date combining, column coalescing, summary row filtering)
   if (template.preprocess) {
-    rows = template.preprocess(rows, input.recordType);
+    rows = template.preprocess(rows, input.recordType) as SourceRow[];
   }
 
   // Resolve column map: derive headers from preprocessed rows (includes synthetic columns from preprocess)
@@ -509,6 +514,14 @@ export async function ingestCsv(input: IngestCsvInput): Promise<IngestCsvResult>
       throw new Error(parsed.errors[0].message);
     }
     validateMappedHeaders(columnMap);
+    const missingRequiredFields = missingRequiredFieldMappings(headers, columnMap, input.recordType);
+    if (missingRequiredFields.length > 0) {
+      const compatibleTypes = compatibleRecordTypes(headers, template).filter((recordType) => recordType !== input.recordType);
+      const suggestion = compatibleTypes.length === 1
+        ? ` This CSV appears compatible with ${compatibleTypes[0]}. Choose that record type and try again.`
+        : "";
+      throw new Error(`This CSV cannot be imported as ${input.recordType}: required fields are not mapped: ${missingRequiredFields.join(", ")}.${suggestion}`);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await supabase.from("import_logs").update({ status: "failed", rows_error: rows.length, finished_at: new Date().toISOString() }).eq("id", importId);
@@ -540,14 +553,13 @@ export async function ingestCsv(input: IngestCsvInput): Promise<IngestCsvResult>
   for (let start = 0; start < rows.length; start += IMPORT_BATCH_SIZE) {
     const batch = rows.slice(start, start + IMPORT_BATCH_SIZE);
     const results = await Promise.allSettled(
-      batch.map((row, offset) => {
-        const index = start + offset;
+      batch.map((row) => {
         if (input.recordType === "appointments") {
-          return prepareAppointment(supabase, cache, input.tenantId, importId, salt, row, columnMap, input.templateId, index);
+          return prepareAppointment(supabase, cache, input.tenantId, importId, salt, row, columnMap, input.templateId, row[SOURCE_ROW_NUMBER]);
         } else if (input.recordType === "transactions") {
-          return prepareTransaction(supabase, cache, input.tenantId, importId, salt, row, columnMap, index);
+          return prepareTransaction(supabase, cache, input.tenantId, importId, salt, row, columnMap, row[SOURCE_ROW_NUMBER]);
         } else {
-          return prepareMembership(supabase, cache, input.tenantId, importId, salt, row, columnMap, input.templateId, index);
+          return prepareMembership(supabase, cache, input.tenantId, importId, salt, row, columnMap, input.templateId, row[SOURCE_ROW_NUMBER]);
         }
       }),
     );
@@ -557,7 +569,7 @@ export async function ingestCsv(input: IngestCsvInput): Promise<IngestCsvResult>
         prepared.push(result.value);
       } else {
         prepErrors.push({
-          row_number: start + i + 2,
+          row_number: batch[i][SOURCE_ROW_NUMBER],
           raw: sanitize(batch[i], columnMap),
           error: result.reason instanceof Error ? result.reason.message : String(result.reason),
         });

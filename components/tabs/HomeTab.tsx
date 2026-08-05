@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import type { TenantData, Tier } from "@/lib/types";
 import { canAccessFeature } from "@/lib/tiers";
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/format";
@@ -50,9 +52,34 @@ export default function HomeTab({ tenant, tier }: { tenant: TenantData; tier: Ti
         )}
       </section>
 
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-md border-l-4 border-l-[#B7791F] bg-[#FBF1DC] p-4 text-sm text-ink">Schedule source alerts are pending live PMS data.</div>
-        <div className="rounded-md border-l-4 border-l-[#B03A2E] bg-[#F7E6E3] p-4 text-sm text-ink">Review service mappings when imports add new raw service names.</div>
+      <section className="rounded-md border border-line bg-card p-4">
+        <h2 className="section-title">Data health</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div>
+            <p className="text-xs text-ink-muted">Data current through</p>
+            <p className="text-sm font-medium text-ink">{tenant.kpis.dataCurrentThrough}</p>
+          </div>
+          <div>
+            <p className="text-xs text-ink-muted">Latest import</p>
+            <p className="text-sm font-medium text-ink">{tenant.dataHealth.latestImportFinishedAt ? new Date(tenant.dataHealth.latestImportFinishedAt).toLocaleString() : "No completed import"}</p>
+          </div>
+        </div>
+        {tenant.dataHealth.unresolvedImportErrors > 0 || tenant.dataHealth.unmappedRevenue > 0 ? (
+          <div className="mt-3 divide-y divide-line rounded border border-line">
+            {tenant.dataHealth.unresolvedImportErrors > 0 ? (
+              <Link href={`/data?tenant=${tenant.id}`} className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[#1C4E80]">
+                <span>Unresolved import errors</span>
+                <span className="font-semibold tabular-nums">{formatNumber(tenant.dataHealth.unresolvedImportErrors)}</span>
+              </Link>
+            ) : null}
+            {tenant.dataHealth.unmappedRevenue > 0 ? (
+              <Link href={`/data?tenant=${tenant.id}`} className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[#1C4E80]">
+                <span>Unmapped revenue</span>
+                <span className="font-semibold tabular-nums">{formatCurrency(tenant.dataHealth.unmappedRevenue)}</span>
+              </Link>
+            ) : null}
+          </div>
+        ) : <p className="mt-3 text-sm text-ink-muted">No unresolved import errors or unmapped revenue.</p>}
       </section>
     </div>
   );

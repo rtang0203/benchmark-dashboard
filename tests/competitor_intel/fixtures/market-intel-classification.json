@@ -1,0 +1,19 @@
+[
+  { "name": "Deluxe HydraFacial", "expectedTarget": "HydraFacial" },
+  { "name": "Hydro Facial", "expectedTarget": "HydraFacial" },
+  { "name": "Morpheus8 RF Microneedling", "expectedTarget": "RF microneedling" },
+  { "name": "PRP Microneedling", "expectedTarget": "Microneedling" },
+  { "name": "AlphaRet peel pads", "expectedTarget": "Skincare retail" },
+  { "name": "BioRePeel Facial", "expectedTarget": "Chemical peel" },
+  { "name": "Facial fillers", "expectedTarget": "HA filler" },
+  { "name": "B12 shot", "expectedTarget": "Wellness injection" },
+  { "name": "P-shot for men", "expectedTarget": null },
+  { "name": "Microderm", "expectedTarget": "Microdermabrasion" },
+  { "name": "Microcurrent Facial", "expectedTarget": "Facial" },
+  { "name": "Massage and Facial Combo", "expectedTarget": null },
+  { "name": "PRP hair restoration", "expectedTarget": "PRP hair restoration" },
+  { "name": "PRP facial injections", "expectedTarget": "PRP injection" },
+  { "name": "CO2 with PRP add", "expectedTarget": null },
+  { "name": "ßfacial", "expectedTarget": "Facial" },
+  { "name": "photoshot", "expectedTarget": null }
+]

@@ -4,23 +4,33 @@ import { useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import Papa from "papaparse";
 import type { AppUser, DataConsoleData, TenantData } from "@/lib/types";
-import { ingestCsvAction, mapServiceAliases } from "@/app/data/actions";
-import { templates, resolveColumnMap, requiredFields, type CsvTemplateId, type ImportRecordType, type ColumnMap } from "@/lib/import/templates";
+import { dismissInvalidImportErrorsAction, ingestCsvAction, mapServiceAliases } from "@/app/data/actions";
+import { compatibleRecordTypes, missingRequiredFieldMappings, templates, resolveColumnMap, requiredFields, type CsvTemplateId, type ImportRecordType, type ColumnMap } from "@/lib/import/templates";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_ERROR } from "@/lib/uploadLimits";
 import { serviceCategoryLabel } from "@/lib/serviceCategories";
 
 const recordTypes: ImportRecordType[] = ["appointments", "transactions", "memberships"];
+const recordTypeLabels: Record<ImportRecordType, string> = {
+  appointments: "Appointments",
+  transactions: "Transactions",
+  memberships: "Memberships",
+};
 
 type PreviewRow = Record<string, string>;
 
-function IngestSubmitButton() {
+function IngestSubmitButton({ disabled }: { disabled: boolean }) {
   const { pending } = useFormStatus();
-  return <button disabled={pending} className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white disabled:cursor-wait disabled:opacity-60">{pending ? "Importing — do not close" : "Validate / Ingest"}</button>;
+  return <button disabled={pending || disabled} className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white disabled:cursor-not-allowed disabled:opacity-60">{pending ? "Importing — do not close" : "Validate / Ingest"}</button>;
 }
 function MappingSubmitButton({ count }: { count: number }) {
   const { pending } = useFormStatus();
   return <button disabled={pending || count === 0} className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white disabled:cursor-not-allowed disabled:opacity-60">{pending ? "Mapping..." : `Map ${count} selected`}</button>;
 }
+function DismissImportErrorsButton({ count }: { count: number }) {
+  const { pending } = useFormStatus();
+  return <button disabled={pending} className="rounded border border-line px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-[#1C4E80] disabled:cursor-wait disabled:opacity-60">{pending ? "Dismissing..." : `Dismiss ${count} errors`}</button>;
+}
+
 
 
 export default function DataConsole({ tenant, data, profile }: { tenant: TenantData; data: DataConsoleData; profile: AppUser }) {
@@ -29,6 +39,7 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
   const [headers, setHeaders] = useState<string[]>([]);
   const [previewRows, setPreviewRows] = useState<PreviewRow[]>([]);
   const [columnMap, setColumnMap] = useState<ColumnMap>({});
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [serviceMappings, setServiceMappings] = useState<Record<string, string>>({});
   const canUpload = profile.role === "admin" || profile.role === "owner";
 
@@ -38,11 +49,23 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
     return Array.from(new Set([...base, ...optional])) as Array<keyof ColumnMap>;
   }, [recordType, columnMap]);
 
-  function changeTemplate(next: CsvTemplateId, nextRecordType = recordType) {
+  const missingRequiredFields = useMemo(
+    () => missingRequiredFieldMappings(headers, columnMap, recordType),
+    [headers, columnMap, recordType],
+  );
+  const suggestedRecordType = useMemo(
+    () => compatibleRecordTypes(headers, templates[templateId]).find((type) => type !== recordType),
+    [headers, templateId, recordType],
+  );
+  const dismissibleImports = useMemo(
+    () => data.importLogs.filter((log) => log.rowsOk === 0 && data.importErrors.some((error) => error.importId === log.id)),
+    [data.importLogs, data.importErrors],
+  );
+
+  function changeTemplate(next: CsvTemplateId) {
     setTemplateId(next);
-    // Re-resolve against current headers if we have them, otherwise clear
-    if (headers.length > 0) {
-      setColumnMap(resolveColumnMap(headers, templates[next].columnMaps[nextRecordType]));
+    if (selectedFile) {
+      void previewFile(selectedFile, next, recordType);
     } else {
       setColumnMap({});
     }
@@ -50,16 +73,26 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
 
   function changeRecordType(next: ImportRecordType) {
     setRecordType(next);
-    if (headers.length > 0) {
-      setColumnMap(resolveColumnMap(headers, templates[templateId].columnMaps[next]));
+    if (selectedFile) {
+      void previewFile(selectedFile, templateId, next);
     } else {
       setColumnMap({});
     }
   }
 
-  async function previewFile(file: File | null) {
-    if (!file) return;
+  async function previewFile(file: File | null, nextTemplate = templateId, nextRecordType = recordType) {
+    if (!file) {
+      setSelectedFile(null);
+      setHeaders([]);
+      setPreviewRows([]);
+      setColumnMap({});
+      return;
+    }
     if (file.size > MAX_UPLOAD_BYTES) {
+      setSelectedFile(null);
+      setHeaders([]);
+      setPreviewRows([]);
+      setColumnMap({});
       alert(MAX_UPLOAD_ERROR);
       return;
     }
@@ -68,9 +101,9 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
     let csvHeaders = parsed.meta.fields ?? [];
     let rows = parsed.data.filter((row) => Object.values(row).some((v) => String(v ?? "").trim()));
     // Run preprocess to generate synthetic columns and filter summary rows
-    const template = templates[templateId];
+    const template = templates[nextTemplate];
     if (template.preprocess) {
-      rows = template.preprocess(rows, recordType) as PreviewRow[];
+      rows = template.preprocess(rows, nextRecordType) as PreviewRow[];
     }
     // Derive headers from preprocessed rows (includes synthetic columns like "Item Name", "Appointment Start")
     if (rows.length > 0) {
@@ -78,7 +111,7 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
     }
     setHeaders(csvHeaders);
     setPreviewRows(rows.slice(0, 5));
-    setColumnMap(resolveColumnMap(csvHeaders, template.columnMaps[recordType]));
+    setColumnMap(resolveColumnMap(csvHeaders, template.columnMaps[nextRecordType]));
   }
 
   return (
@@ -98,7 +131,7 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
             <div className="grid gap-3 md:grid-cols-3">
               <label className="text-xs font-bold uppercase tracking-wide text-ink-muted">Record type<select name="recordType" value={recordType} onChange={(event) => changeRecordType(event.target.value as ImportRecordType)} className="mt-1 w-full rounded border border-line px-2 py-2 text-sm normal-case text-ink"><option value="appointments">Appointments</option><option value="transactions">Transactions</option><option value="memberships">Memberships</option></select></label>
               <label className="text-xs font-bold uppercase tracking-wide text-ink-muted">Template<select name="templateId" value={templateId} onChange={(event) => changeTemplate(event.target.value as CsvTemplateId)} className="mt-1 w-full rounded border border-line px-2 py-2 text-sm normal-case text-ink"><option value="boulevard">Boulevard</option><option value="generic">Generic</option></select></label>
-              <label className="text-xs font-bold uppercase tracking-wide text-ink-muted">CSV file<input name="file" type="file" accept=".csv,text/csv" required onChange={(event) => previewFile(event.currentTarget.files?.[0] ?? null)} className="mt-1 block w-full text-xs normal-case text-ink-muted" /></label>
+              <label className="text-xs font-bold uppercase tracking-wide text-ink-muted">CSV file<input name="file" type="file" accept=".csv,text/csv" required onChange={(event) => { const file = event.currentTarget.files?.[0] ?? null; setSelectedFile(file); void previewFile(file); }} className="mt-1 block w-full text-xs normal-case text-ink-muted" /></label>
             </div>
 
             <div className="grid gap-2 md:grid-cols-2">
@@ -107,9 +140,11 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
               ))}
             </div>
 
+            {selectedFile && missingRequiredFields.length > 0 && <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">This file cannot be imported as {recordTypeLabels[recordType]} until you map: {missingRequiredFields.join(", ")}.{suggestedRecordType ? <> It appears compatible with <button type="button" onClick={() => changeRecordType(suggestedRecordType)} className="font-bold underline">{recordTypeLabels[suggestedRecordType]}</button>.</> : ""}</div>}
+
             {previewRows.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-xs"><thead><tr>{headers.map((header) => <th key={header} className="px-2 py-1 text-left">{header}</th>)}</tr></thead><tbody>{previewRows.map((row, index) => <tr key={index}>{headers.map((header) => <td key={header} className="border-b border-line px-2 py-1 text-ink-muted">{row[header]}</td>)}</tr>)}</tbody></table></div>}
 
-            <IngestSubmitButton />
+            <IngestSubmitButton disabled={!selectedFile || missingRequiredFields.length > 0} />
           </form>
         ) : <p className="text-sm text-ink-muted">Owner or admin access is required to upload data. Staff can view import status only.</p>}
       </section>
@@ -121,7 +156,7 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
 
       <section className="bg-card border border-line rounded-md p-4">
         <h2 className="section-title mb-3">Error Queue</h2>
-        {data.importErrors.length ? data.importErrors.map((error) => <div key={error.id} className="border-b border-line py-2 text-sm"><div className="font-bold text-ink">Row {error.rowNumber}: {error.error}</div><pre className="mt-1 whitespace-pre-wrap text-xs text-ink-muted">{JSON.stringify(error.raw, null, 2)}</pre></div>) : <p className="text-sm text-ink-muted">No unresolved import errors.</p>}
+        {data.importErrors.length ? <div className="space-y-3">{canUpload && dismissibleImports.map((log) => { const count = data.importErrors.filter((error) => error.importId === log.id).length; return <form key={log.id} action={dismissInvalidImportErrorsAction} className="flex flex-wrap items-center justify-between gap-3 rounded border border-line p-3 text-sm"><input type="hidden" name="tenantId" value={tenant.tenantId} /><input type="hidden" name="importId" value={log.id} /><span><b>{log.filename}</b> has no successful rows.</span><DismissImportErrorsButton count={count} /></form>; })}{data.importErrors.map((error) => <div key={error.id} className="border-b border-line py-2 text-sm"><div className="font-bold text-ink">Row {error.rowNumber}: {error.error}</div><pre className="mt-1 whitespace-pre-wrap text-xs text-ink-muted">{JSON.stringify(error.raw, null, 2)}</pre></div>)}</div> : <p className="text-sm text-ink-muted">No unresolved import errors.</p>}
       </section>
 
       <section className="bg-card border border-line rounded-md p-4">

@@ -15,7 +15,8 @@ import unicodedata
 import urllib.robotparser
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable, Literal
+from pathlib import Path
+from typing import Any, Callable, Iterable, Literal
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 import requests
@@ -87,6 +88,113 @@ def normalize_text(value: str | None) -> str:
     normalized = unicodedata.normalize("NFKC", value or "").casefold().replace("&", " and ")
     normalized = re.sub(r"[^\w\s]", " ", normalized)
     return " ".join(normalized.split())
+
+
+@dataclass(frozen=True)
+class KeywordRule:
+    target: str
+    required: tuple[str, ...]
+    excluded: tuple[str, ...]
+
+
+def normalize_classification_text(value: str | None) -> str:
+    """Normalize keyword text identically to the dashboard classifier."""
+    normalized = unicodedata.normalize("NFKC", value or "").lower().replace("&", " and ")
+    return re.sub(r"[^a-z0-9_]+", " ", normalized).strip()
+
+
+def validate_keyword_rules(value: Any) -> tuple[KeywordRule, ...]:
+    if not isinstance(value, list):
+        raise ValueError("Market classification rules must be an array.")
+    rules: list[KeywordRule] = []
+    triples: set[tuple[str, tuple[str, ...], tuple[str, ...]]] = set()
+    for entry in value:
+        if not isinstance(entry, dict) or set(entry) != {"target", "required", "excluded"}:
+            raise ValueError("Market classification rules must contain only target, required, and excluded.")
+        target = entry["target"]
+        required = entry["required"]
+        excluded = entry["excluded"]
+        if not isinstance(target, str) or not target or target.strip() != target:
+            raise ValueError("Market classification rule target is invalid.")
+        if (
+            not isinstance(required, list)
+            or not required
+            or not isinstance(excluded, list)
+            or any(
+                not isinstance(phrase, str)
+                or not phrase
+                or phrase.strip() != phrase
+                or normalize_classification_text(phrase) != phrase
+                for phrase in [*required, *excluded]
+            )
+            or len(set(required)) != len(required)
+            or len(set(excluded)) != len(excluded)
+        ):
+            raise ValueError("Market classification rule phrases are invalid.")
+        triple = (target, tuple(sorted(required)), tuple(sorted(excluded)))
+        if triple in triples:
+            raise ValueError(f"Duplicate market classification rule: {target}")
+        triples.add(triple)
+        rules.append(KeywordRule(target, tuple(required), tuple(excluded)))
+    return tuple(rules)
+
+
+_KEYWORD_RULES_PATH = Path(__file__).resolve().parents[1] / "lib" / "marketIntelClassificationRules.json"
+_KEYWORD_RULES = validate_keyword_rules(json.loads(_KEYWORD_RULES_PATH.read_text()))
+
+
+def _contains_classification_phrase(padded_name: str, phrase: str) -> bool:
+    return f" {phrase} " in padded_name
+
+
+def keyword_target_name(value: str) -> str | None:
+    padded_name = f" {normalize_classification_text(value)} "
+    targets = {
+        rule.target
+        for rule in _KEYWORD_RULES
+        if all(_contains_classification_phrase(padded_name, phrase) for phrase in rule.required)
+        and not any(_contains_classification_phrase(padded_name, phrase) for phrase in rule.excluded)
+    }
+    return next(iter(targets)) if len(targets) == 1 else None
+
+
+def read_all_pricing_rows(fetch_page: Callable[[int, int], Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    start = 0
+    while True:
+        response = fetch_page(start, start + 499)
+        error = getattr(response, "error", None)
+        if error:
+            if isinstance(error, BaseException):
+                raise error
+            raise RuntimeError(getattr(error, "message", str(error)))
+        page = response.data or []
+        rows.extend(page)
+        if len(page) < 500:
+            return rows
+        start += 500
+
+
+def catalog_name_maps(rows: list[dict[str, Any]]) -> tuple[dict[str, str], dict[str, str]]:
+    exact_names: dict[str, str] = {}
+    keyword_names: dict[str, str] = {}
+    for row in rows:
+        if row.get("active") is not True:
+            continue
+        exact_name = normalize_text(row["name"])
+        keyword_name = normalize_classification_text(row["name"])
+        if exact_name in exact_names or keyword_name in keyword_names:
+            raise RuntimeError(
+                f"Market classification target is missing from active service catalog: {row['name']}"
+            )
+        exact_names[exact_name] = row["id"]
+        keyword_names[keyword_name] = row["id"]
+    for target in {rule.target for rule in _KEYWORD_RULES}:
+        if normalize_classification_text(target) not in keyword_names:
+            raise RuntimeError(
+                f"Market classification target is missing from active service catalog: {target}"
+            )
+    return exact_names, keyword_names
 
 
 def canonical_url(url: str) -> str:
@@ -339,9 +447,10 @@ def _minor(amount: Decimal | None) -> int | None:
 
 def validate_candidate(candidate: OfferingCandidate, competitor_id: str, market: str | None,
                        aliases: dict[str, str] | None = None, catalog_names: dict[str, str] | None = None,
-                       booking_branded: bool = True) -> ValidatedObservation:
+                       booking_branded: bool = True,
+                       keyword_catalog_names: dict[str, str] | None = None) -> ValidatedObservation:
     """Apply evidence-only publication policy; every valid candidate remains retained."""
-    aliases, catalog_names = aliases or {}, catalog_names or {}
+    aliases, catalog_names, keyword_catalog_names = aliases or {}, catalog_names or {}, keyword_catalog_names or {}
     key = offering_key(candidate)
     normalized_evidence = normalize_text(candidate.evidence_text)
     normalized_name = normalize_text(candidate.display_name)
@@ -360,7 +469,13 @@ def validate_candidate(candidate: OfferingCandidate, competitor_id: str, market:
                 reason = "unknown_currency"
         elif candidate.price_type == "range" and candidate.amount_max is None:
             reason = "ambiguous_price_semantics"
-    catalog_id = aliases.get(normalized_name) or catalog_names.get(normalized_name)
+    catalog_id = aliases.get(normalized_name)
+    if catalog_id is None:
+        catalog_id = catalog_names.get(normalized_name)
+    if catalog_id is None and candidate.offering_type == "service":
+        target_name = keyword_target_name(candidate.display_name)
+        if target_name is not None:
+            catalog_id = keyword_catalog_names.get(normalize_classification_text(target_name))
     if candidate.price_type == "none" and not catalog_id and reason is None:
         reason = "service_mapping_needed"
     fingerprint = hashlib.sha256("|".join(map(str, (
@@ -419,11 +534,12 @@ def offering_values(
 
 
 def crawl_is_fresh(supabase: Any, competitor_id: str) -> bool:
-    rows = (supabase.table("competitor_crawl_runs").select("completed_at").eq("competitor_id", competitor_id)
-            .in_("status", ["complete", "partial"]).order("completed_at", desc=True).limit(1).execute().data)
-    if not rows or not rows[0].get("completed_at"):
+    rows = (supabase.table("competitor_crawl_runs").select("status, completed_at")
+            .eq("competitor_id", competitor_id).order("created_at", desc=True).limit(1).execute().data)
+    if not rows or rows[0].get("status") != "complete" or not rows[0].get("completed_at"):
         return False
-    return (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(rows[0]["completed_at"].replace("Z", "+00:00"))).days < CRAWL_FRESH_DAYS
+    completed_at = dt.datetime.fromisoformat(rows[0]["completed_at"].replace("Z", "+00:00"))
+    return (dt.datetime.now(dt.timezone.utc) - completed_at).total_seconds() < CRAWL_FRESH_DAYS * 86400
 
 
 def _archive(supabase: Any, path: str, html: str) -> None:
@@ -513,6 +629,23 @@ def crawl_competitor(supabase: Any, competitor: dict[str, Any], *, force: bool =
     if not force and crawl_is_fresh(supabase, competitor["id"]):
         print(f"  [{name}] pricing crawl skipped: completed within {CRAWL_FRESH_DAYS} days.", flush=True)
         return None
+    alias_rows = read_all_pricing_rows(
+        lambda start, end: supabase.table("competitor_service_aliases")
+        .select("raw_name_key, service_catalog_id")
+        .order("raw_name_key")
+        .range(start, end)
+        .execute()
+    )
+    catalog_rows = read_all_pricing_rows(
+        lambda start, end: supabase.table("service_catalog")
+        .select("id, name, active")
+        .eq("active", True)
+        .order("id")
+        .range(start, end)
+        .execute()
+    )
+    aliases = {row["raw_name_key"]: row["service_catalog_id"] for row in alias_rows}
+    catalog, keyword_catalog = catalog_name_maps(catalog_rows)
     started_at = dt.datetime.now(dt.timezone.utc).isoformat()
     run = supabase.table("competitor_crawl_runs").insert({
         "competitor_id": competitor["id"], "status": "processing", "started_at": started_at,
@@ -555,15 +688,21 @@ def crawl_competitor(supabase: Any, competitor: dict[str, Any], *, force: bool =
         print(f"  [{name}] homepage failed: {exc}", flush=True)
         errors.append({"url": competitor["website"], "code": type(exc).__name__, "message": str(exc)})
 
-    aliases = {row["raw_name_key"]: row["service_catalog_id"] for row in supabase.table("competitor_service_aliases").select("raw_name_key, service_catalog_id").execute().data}
-    catalog = {normalize_text(row["name"]): row["id"] for row in supabase.table("service_catalog").select("id, name").execute().data}
     seen_fingerprints: set[str] = set()
     for page_number, document in enumerate(documents, start=1):
         booking_host = registrable_host(document.final_url) in _booking_hosts()
         branded = not booking_host or normalize_text(competitor["name"]) in normalize_text(f"{document.title or ''} {document.visible_text}")
         candidates = extract_candidates(document)
         observations = unique_observations((
-            validate_candidate(candidate, competitor["id"], competitor.get("market"), aliases, catalog, branded)
+            validate_candidate(
+                candidate,
+                competitor["id"],
+                competitor.get("market"),
+                aliases,
+                catalog,
+                branded,
+                keyword_catalog,
+            )
             for candidate in candidates
         ), seen_fingerprints)
         duplicates = len(candidates) - len(observations)

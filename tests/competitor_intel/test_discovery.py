@@ -151,8 +151,8 @@ def test_website_refresh_is_independent_of_market_discovery_cache():
     completed_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
         days=CRAWL_FRESH_DAYS - 1
     )
-    fresh = FakeSupabase({"competitor_crawl_runs": [{"completed_at": completed_at.isoformat()}]})
-    stale = FakeSupabase({"competitor_crawl_runs": [{"completed_at": (completed_at - datetime.timedelta(days=CRAWL_FRESH_DAYS)).isoformat()}]})
+    fresh = FakeSupabase({"competitor_crawl_runs": [{"status": "complete", "completed_at": completed_at.isoformat()}]})
+    stale = FakeSupabase({"competitor_crawl_runs": [{"status": "complete", "completed_at": (completed_at - datetime.timedelta(days=CRAWL_FRESH_DAYS)).isoformat()}]})
 
     assert crawl_is_fresh(fresh, "competitor-a")
     assert not crawl_is_fresh(stale, "competitor-a")

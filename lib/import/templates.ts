@@ -105,6 +105,25 @@ export function resolveColumnMap(
   return resolved;
 }
 
+export function missingRequiredFieldMappings(
+  headers: string[],
+  columnMap: ColumnMap,
+  recordType: ImportRecordType,
+): TargetField[] {
+  const availableHeaders = new Set(headers);
+  return requiredFields[recordType].filter((field) => {
+    const header = columnMap[field];
+    return !header || !availableHeaders.has(header);
+  });
+}
+
+export function compatibleRecordTypes(headers: string[], template: CsvTemplate): ImportRecordType[] {
+  return (Object.keys(requiredFields) as ImportRecordType[]).filter((recordType) => {
+    const columnMap = resolveColumnMap(headers, template.columnMaps[recordType]);
+    return missingRequiredFieldMappings(headers, columnMap, recordType).length === 0;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Boulevard pre-processing helpers
 // ---------------------------------------------------------------------------

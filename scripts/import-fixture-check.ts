@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { readFile } from "fs/promises";
 import { randomUUID } from "crypto";
 import { ingestCsv } from "../lib/import/ingest";
+import { getTenantDataHealth } from "../lib/data";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY;
@@ -33,6 +34,28 @@ async function main() {
     let result = await ingestCsv({ tenantId, operatorId, filename: "boulevard-appointments.csv", templateId: "boulevard", recordType: "appointments", csvText: await fixture("fixtures/import/boulevard-appointments.csv"), columnMap: {} });
     assertEqual(result.status, "complete", "appointments status");
     assertEqual(result.rowsError, 0, "appointments row errors");
+
+    const misclassifiedAppointmentsCsv = [
+      "AppointmentServiceRecord id,Appointment Id,Client Id,Staff Id,Service Id,Start On,Start At,End At,Appointment State",
+      "All,,,,,,,,",
+      "service-record-1,appointment-1,client-1,provider-1,service-1,2026-07-10,10:00 AM,10:30 AM,booked",
+    ].join("\n");
+    const misclassified = await ingestCsv({ tenantId, operatorId, filename: "misclassified-appointments.csv", templateId: "boulevard", recordType: "transactions", csvText: misclassifiedAppointmentsCsv, columnMap: {} });
+    assertEqual(misclassified.status, "failed", "misclassified appointments status");
+    assertEqual(misclassified.error, "This CSV cannot be imported as transactions: required fields are not mapped: occurredAt, netAmount. This CSV appears compatible with appointments. Choose that record type and try again.", "misclassified appointments error");
+    const misclassifiedErrors = await supabase.from("import_errors").select("id").eq("import_id", misclassified.importId);
+    assertEqual(misclassifiedErrors.data?.length, 0, "misclassified appointments produce no row errors");
+
+    const summaryFilteredInvalidCsv = [
+      "Line ID,Sale Date,Line Item Type,Net Amount",
+      "All,,,",
+      "source-line-3,,Service,25",
+    ].join("\n");
+    const summaryFilteredInvalid = await ingestCsv({ tenantId, operatorId, filename: "summary-filtered-invalid.csv", templateId: "boulevard", recordType: "transactions", csvText: summaryFilteredInvalidCsv, columnMap: {} });
+    assertEqual(summaryFilteredInvalid.rowsError, 1, "summary-filtered invalid row errors");
+    const sourceRowError = await supabase.from("import_errors").select("row_number").eq("import_id", summaryFilteredInvalid.importId).single<{ row_number: number }>();
+    if (sourceRowError.error || !sourceRowError.data) throw new Error("Summary-filtered source row error missing.");
+    assertEqual(sourceRowError.data.row_number, 3, "summary-filtered original row number");
     result = await ingestCsv({ tenantId, operatorId, filename: "boulevard-transactions.csv", templateId: "boulevard", recordType: "transactions", csvText: await fixture("fixtures/import/boulevard-transactions.csv"), columnMap: {} });
     assertEqual(result.status, "complete", "transactions status");
     if (result.rowsError > 0) {
@@ -162,6 +185,50 @@ async function main() {
     assertEqual(failed.error, "PII column \"patient_name\" cannot be imported. Map a non-PII patient identifier instead.", "PII error");
     const logs = await supabase.from("import_logs").select("id").eq("tenant_id", tenantId);
     if (logs.error || !logs.data || logs.data.length < 4) throw new Error("Expected import logs for all attempts.");
+    const resolvedExisting = await supabase.from("import_errors").update({ resolved: true }).in("import_id", logs.data.map((log) => log.id));
+    if (resolvedExisting.error) throw new Error(resolvedExisting.error.message);
+
+    const healthFinishedAt = new Date().toISOString();
+    const healthLog = await supabase.from("import_logs").insert({
+      tenant_id: tenantId,
+      filename: "data-health-fixture.csv",
+      template: "generic",
+      rows_total: 1,
+      rows_ok: 0,
+      rows_error: 1,
+      operator_id: operatorId,
+      status: "complete",
+      finished_at: healthFinishedAt,
+    }).select("id, finished_at").single<{ id: string; finished_at: string }>();
+    if (healthLog.error || !healthLog.data) throw new Error(healthLog.error?.message ?? "data health import log missing");
+    const healthError = await supabase.from("import_errors").insert({
+      import_id: healthLog.data.id,
+      row_number: 2,
+      raw: { privateFixturePayload: "must not be projected" },
+      error: "data health fixture error",
+      resolved: false,
+    });
+    if (healthError.error) throw new Error(healthError.error.message);
+    const currentPeriod = `${new Date().toISOString().slice(0, 7)}-01`;
+    const unmappedRevenue = await supabase.from("service_revenue").upsert({
+      tenant_id: tenantId,
+      period: currentPeriod,
+      category: "unmapped",
+      revenue: 321.45,
+      gross: 321.45,
+      discount: 0,
+    }, { onConflict: "tenant_id,period,category" });
+    if (unmappedRevenue.error) throw new Error(unmappedRevenue.error.message);
+
+    const dataHealth = await getTenantDataHealth(supabase, tenantId);
+    assertEqual(dataHealth.latestImportFinishedAt, healthLog.data.finished_at, "data health latest import");
+    assertEqual(dataHealth.unresolvedImportErrors, 1, "data health unresolved errors");
+    assertEqual(dataHealth.unmappedRevenue, 321.45, "data health unmapped revenue");
+    assertEqual(
+      Object.keys(dataHealth).sort().join(","),
+      "latestImportFinishedAt,unmappedRevenue,unresolvedImportErrors",
+      "data health projection fields",
+    );
     console.log("import-fixture-check passed");
   } finally {
     await supabase.from("tenants").delete().eq("id", tenantId);

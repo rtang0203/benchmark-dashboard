@@ -25,6 +25,35 @@ export async function ingestCsvAction(formData: FormData): Promise<void> {
   revalidatePath("/data");
 }
 
+export async function dismissInvalidImportErrorsAction(formData: FormData): Promise<void> {
+  const profile = await requireCurrentProfile();
+  const tenantId = String(formData.get("tenantId") ?? "");
+  const importId = String(formData.get("importId") ?? "");
+  assertOwnerOrAdmin(profile, tenantId);
+  if (!importId) throw new Error("Choose an import to dismiss.");
+
+  const supabase = createServiceClient();
+  const importLog = await supabase
+    .from("import_logs")
+    .select("id, rows_ok")
+    .eq("id", importId)
+    .eq("tenant_id", tenantId)
+    .maybeSingle<{ id: string; rows_ok: number }>();
+  if (importLog.error) throw new Error(importLog.error.message);
+  if (!importLog.data) throw new Error("Import not found.");
+  if (importLog.data.rows_ok !== 0) {
+    throw new Error("Only imports with no successful rows can be dismissed.");
+  }
+
+  const { error } = await supabase
+    .from("import_errors")
+    .update({ resolved: true })
+    .eq("import_id", importId)
+    .eq("resolved", false);
+  if (error) throw new Error(error.message);
+  revalidatePath("/data");
+}
+
 type ServiceAliasMapping = {
   rawName: string;
   serviceCatalogId: string;

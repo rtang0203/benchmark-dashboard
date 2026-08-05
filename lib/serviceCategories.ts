@@ -5,6 +5,8 @@ export const serviceCategoryLabels: Record<string, string> = {
   laser: "Laser & Energy",
   skin: "Skin & Facial",
   wellness: "Wellness & Weight Management",
+  spa: "Spa Services",
+  regenerative: "Regenerative Treatments",
   membership: "Memberships",
   package: "Packages",
   retail: "Retail",

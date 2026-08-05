@@ -10,7 +10,7 @@
     "invite": "tsx scripts/invite.ts",
     "rls-check": "tsx scripts/rls-check.ts",
     "recompute-check": "tsx scripts/recompute-check.ts",
-    "import-fixture-check": "tsx scripts/import-fixture-check.ts",
+    "import-fixture-check": "NODE_OPTIONS=--conditions=react-server tsx scripts/import-fixture-check.ts",
     "tenant-create-check": "tsx scripts/tenant-create-check.ts",
     "market-intel-check": "tsx scripts/market-intel-check.ts",
     "recompute": "tsx scripts/recompute.ts"
@@ -23,7 +23,8 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-is": "^19.2.7",
-    "recharts": "^3.9.0"
+    "recharts": "^3.9.0",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
