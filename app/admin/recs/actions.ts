@@ -3,11 +3,31 @@
 import { revalidatePath } from "next/cache";
 import { assertAdmin, requireCurrentProfile } from "@/lib/data";
 import { createServiceClient } from "@/lib/supabase/service";
+import {
+  generateRecommendationsForAdmin,
+  type GenerateRecommendationsState as ServiceGenerateRecommendationsState,
+} from "@/lib/recommendationGenerationService";
+
+export type GenerateRecommendationsState = ServiceGenerateRecommendationsState;
 
 function parseEvidence(value: string) {
   if (!value.trim()) return null;
   return JSON.parse(value);
 }
+export async function generateRecommendations(
+  previousState: GenerateRecommendationsState,
+  formData: FormData,
+): Promise<GenerateRecommendationsState> {
+  void previousState;
+  const profile = await requireCurrentProfile();
+  const state = await generateRecommendationsForAdmin(
+    profile,
+    String(formData.get("tenantId") ?? ""),
+  );
+  if (state.status === "success") revalidatePath("/admin/recs");
+  return state;
+}
+
 
 async function recommendationPayload(formData: FormData, authorId: string) {
   const published = formData.get("published") === "on";

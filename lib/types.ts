@@ -4,15 +4,18 @@ export type { FeatureKey, Tier } from "@/lib/tiers";
 
 export interface WeekPoint {
   week: string;
+  weekStart: string;
   revenue: number;
 }
 
 export interface NewPatientWeek {
   week: string;
+  weekStart: string;
   count: number;
 }
 
 export interface Kpis {
+  period: string;
   weekRevenue: number;
   weekRevenueDeltaPct: number;
   mtdRevenue: number;
@@ -205,8 +208,8 @@ export interface StaffSalesRow { name: string; revenue: number; gross: number; d
 export interface CohortRow { cohortMonth: string; cohortSize: number; returned30: number | null; returned60: number | null; returned90: number | null; returned180: number | null; }
 export interface LapsedBucket { bucket: "90_179" | "180_364" | "365_plus"; patientCount: number; priorYearSpend: number; }
 export interface ScheduleHealth {
-  cancelledNoRebookCount: number;
-  cancelledNoRebookPriorSpend: number;
+  cancelledNoRebookCount: number | null;
+  cancelledNoRebookPriorSpend: number | null;
   byDayOfWeek: { dayOfWeek: number; cancelled: number; completed: number }[];
   forwardBookings: { weekStart: string; booked: number }[];
 }
@@ -235,7 +238,7 @@ export interface TenantData {
   appointments: AppointmentStats;
   memberships: Memberships;
   retention: RetentionCohort;
-  lockedSummaries: Partial<Record<FeatureKey, { amount: number; label: string; requiredTier: Tier }>>;
+  lockedSummaries: Partial<Record<FeatureKey, { amount: number | null; label: string; requiredTier: Tier }>>;
   marketIntel: MarketIntelData;
   serviceCatalogItems: ServiceCatalogItem[];
   exitIntent: ExitIntentRow | null;

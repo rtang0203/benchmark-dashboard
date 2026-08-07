@@ -13,9 +13,11 @@
     "import-fixture-check": "NODE_OPTIONS=--conditions=react-server tsx scripts/import-fixture-check.ts",
     "tenant-create-check": "tsx scripts/tenant-create-check.ts",
     "market-intel-check": "tsx scripts/market-intel-check.ts",
-    "recompute": "tsx scripts/recompute.ts"
+    "recompute": "tsx scripts/recompute.ts",
+    "recommendation-generation-check": "NODE_OPTIONS=--conditions=react-server tsx scripts/recommendation-generation-check.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.116.0",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.110.1",
     "next": "16.2.9",

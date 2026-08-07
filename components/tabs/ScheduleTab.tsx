@@ -14,9 +14,14 @@ export default function ScheduleTab({ tenant }: { tenant: TenantData }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <KpiTile label="Cancelled, not rebooked" value={String(sh.cancelledNoRebookCount)}>
+      <KpiTile
+        label="Cancelled, not rebooked"
+        value={sh.cancelledNoRebookCount === null ? "No data" : String(sh.cancelledNoRebookCount)}
+      >
         <p className="text-xs text-ink-faint mt-1">
-          {formatCurrency(sh.cancelledNoRebookPriorSpend)} prior-year spend
+          {sh.cancelledNoRebookPriorSpend === null
+            ? "Prior-year spend unavailable"
+            : `${formatCurrency(sh.cancelledNoRebookPriorSpend)} prior-year spend`}
         </p>
       </KpiTile>
 

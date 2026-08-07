@@ -15,6 +15,23 @@ function impact(rec: Recommendation) {
 
 function Evidence({ evidence }: { evidence: unknown }) {
   if (!evidence || typeof evidence !== "object") return null;
+  if (Array.isArray(evidence)) {
+    return (
+      <dl className="mt-2 grid gap-2 text-xs text-ink-muted sm:grid-cols-2">
+        {evidence.map((item, index) => {
+          if (typeof item !== "object" || item === null || Array.isArray(item)) return null;
+          const entry = item as Record<string, unknown>;
+          return (
+            <div key={index} className="rounded border border-line p-2">
+              <dt className="font-bold text-ink">{String(entry.label ?? "")}</dt>
+              <dd className="mt-1">{String(entry.value ?? "")}</dd>
+              <dd className="text-ink-faint">{String(entry.period ?? "")}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    );
+  }
   return (
     <dl className="mt-2 grid gap-1 text-xs text-ink-muted sm:grid-cols-2">
       {Object.entries(evidence as Record<string, unknown>).map(([key, value]) => (
@@ -63,7 +80,7 @@ export default function RecommendationsTab({ tenant }: { tenant: TenantData }) {
   const recommendationContent = !tenant.recommendations ? (
     <LockedVeil
       requiredTier={recommendationSummary?.requiredTier ?? "clarity"}
-      amount={recommendationSummary?.amount ?? 0}
+      amount={recommendationSummary?.amount ?? null}
       label={recommendationSummary?.label ?? "Open recommendation value"}
     >
       <Card><div className="h-40 rounded bg-row-hover" /></Card>
@@ -80,7 +97,11 @@ export default function RecommendationsTab({ tenant }: { tenant: TenantData }) {
               <h2 className="mt-1 text-lg font-bold text-[#16365C]">{hero.title}</h2>
               <p className="mt-1 text-sm text-ink-muted">{hero.detail}</p>
             </div>
-            <div className="text-[22px] font-bold text-pos tabular-nums">{formatCurrency(impact(hero))}/mo</div>
+            {hero.impactPerMonth !== null ? (
+              <div className="text-[22px] font-bold text-pos tabular-nums">
+                {formatCurrency(hero.impactPerMonth)}/mo
+              </div>
+            ) : null}
           </div>
           <Evidence evidence={hero.evidence} />
           <Actions id={hero.id} />
@@ -95,7 +116,11 @@ export default function RecommendationsTab({ tenant }: { tenant: TenantData }) {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
                 <div><h3 className="text-sm font-bold text-ink">{rec.title}</h3><p className="mt-1 text-sm text-ink-muted">{rec.detail}</p></div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm tabular-nums text-pos whitespace-nowrap">~{formatCurrency(impact(rec))}/mo</span>
+                  {rec.impactPerMonth !== null ? (
+                    <span className="text-sm tabular-nums text-pos whitespace-nowrap">
+                      ~{formatCurrency(rec.impactPerMonth)}/mo
+                    </span>
+                  ) : null}
                   <Tag>{rec.effort}</Tag>
                 </div>
               </div>
@@ -110,7 +135,7 @@ export default function RecommendationsTab({ tenant }: { tenant: TenantData }) {
         <table className="w-full min-w-[620px] text-sm">
           <thead><tr><th className="px-3 py-2 text-left">Recommendation</th><th className="px-3 py-2 text-right">Est. impact</th><th className="px-3 py-2 text-left">Effort</th><th className="px-3 py-2 text-left">Status</th></tr></thead>
           <tbody>
-            {board.map((rec) => <tr key={rec.id} className="border-b border-line"><td className="px-3 py-2 text-ink">{rec.title}</td><td className="px-3 py-2 text-right tabular-nums">{formatCurrency(impact(rec))}</td><td className="px-3 py-2"><Tag>{rec.effort}</Tag></td><td className="px-3 py-2 text-ink-muted">{rec.status}</td></tr>)}
+            {board.map((rec) => <tr key={rec.id} className="border-b border-line"><td className="px-3 py-2 text-ink">{rec.title}</td><td className="px-3 py-2 text-right tabular-nums">{rec.impactPerMonth === null ? null : formatCurrency(rec.impactPerMonth)}</td><td className="px-3 py-2"><Tag>{rec.effort}</Tag></td><td className="px-3 py-2 text-ink-muted">{rec.status}</td></tr>)}
           </tbody>
         </table>
       </section>

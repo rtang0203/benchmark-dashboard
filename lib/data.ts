@@ -517,22 +517,25 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
       getTenantDataHealth(supabase, tenantId),
     ]);
 
-  if (
-    tenantResult.error ||
-    summaryResult.error ||
-    weeklyResult.error ||
-    serviceResult.error ||
-    equipmentResult.error ||
-    staffResult.error ||
-    recommendationResult.error ||
-    servicesCatalogResult.error ||
-    exitIntentResult.error ||
-
-    !tenantResult.data ||
-    !summaryResult.data
-  ) {
-    return null;
-  }
+  const firstError =
+    tenantResult.error ??
+    summaryResult.error ??
+    weeklyResult.error ??
+    serviceResult.error ??
+    equipmentResult.error ??
+    staffResult.error ??
+    recommendationResult.error ??
+    servicesCatalogResult.error ??
+    exitIntentResult.error ??
+    cohortsResult.error ??
+    lapsedResult.error ??
+    cancelPatternsResult.error ??
+    bookingResult.error ??
+    scheduleResult.error ??
+    membershipPlanResult.error ??
+    staffSalesResult.error;
+  if (firstError) throw new Error(firstError.message);
+  if (!tenantResult.data || !summaryResult.data) return null;
 
   const tenant = tenantResult.data as TenantRow;
   const summary = summaryResult.data as SummaryRow;
@@ -578,6 +581,7 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
   const recommendationsAllowed = isAdmin || canAccessFeature(effectiveTier, "recommendations");
 
   const noShowAndCancelled = summary.no_show + summary.cancelled;
+  const openRecommendations = fullRecommendations.filter((row) => row.status === "new");
   const lockedSummaries: TenantData["lockedSummaries"] = {
     money_finder_full: {
       amount: noShowAndCancelled * numberValue(summary.avg_ticket),
@@ -597,9 +601,9 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
       requiredTier: "clarity",
     },
     recommendations: {
-      amount: fullRecommendations
-        .filter((row) => row.status === "new")
-        .reduce((sum, row) => sum + (row.impactPerMonth ?? 0), 0),
+      amount: openRecommendations.some((row) => row.impactPerMonth === null)
+        ? null
+        : openRecommendations.reduce((sum, row) => sum + (row.impactPerMonth ?? 0), 0),
       label: "Open recommendation value",
       requiredTier: "clarity",
     },
@@ -611,6 +615,7 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
     name: tenant.name,
     tier: tenant.tier,
     kpis: {
+      period: summary.period,
       weekRevenue: numberValue(summary.week_revenue),
       weekRevenueDeltaPct: numberValue(summary.week_revenue_delta_pct),
       mtdRevenue: numberValue(summary.mtd_revenue),
@@ -620,6 +625,7 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
     dataHealth,
     revenueByWeek: weeklyRows.map((row) => ({
       week: formatWeekLabel(row.week_start),
+      weekStart: row.week_start,
       revenue: numberValue(row.revenue),
     })),
     newPatients: {
@@ -631,6 +637,7 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
     },
     newPatientsByWeek: weeklyRows.map((row) => ({
       week: formatWeekLabel(row.week_start),
+      weekStart: row.week_start,
       count: row.new_patients,
     })),
     equipment: equipmentAllowed ? fullEquipment : null,
@@ -700,8 +707,8 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
       }));
       if (!si && dow.length === 0 && fb.length === 0) return null;
       return {
-        cancelledNoRebookCount: si?.cancelled_no_rebook_count ?? 0,
-        cancelledNoRebookPriorSpend: numberValue(si?.cancelled_no_rebook_prior_spend),
+        cancelledNoRebookCount: si ? si.cancelled_no_rebook_count : null,
+        cancelledNoRebookPriorSpend: si ? numberValue(si.cancelled_no_rebook_prior_spend) : null,
         byDayOfWeek: dow,
         forwardBookings: fb,
       } satisfies ScheduleHealth;
@@ -817,9 +824,8 @@ export async function getAdminRecommendations(tenantId: string, viewer: AppUser)
     .order("status", { ascending: true })
     .order("impact_per_month", { ascending: false, nullsFirst: false });
 
-  if (error || !data) {
-    return [];
-  }
+  if (error) throw new Error(error.message);
+  if (!data) return [];
 
   return (data as (RecommendationRow & { tenant_id: string; author_id: string | null; published_at: string | null })[]).map((row) => ({
     ...toRecommendation(row),
