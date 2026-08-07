@@ -11,6 +11,14 @@ import LockedVeil from "@/components/ui/LockedVeil";
 type CatalogMetadata = NonNullable<MarketOffering["serviceCatalog"]>;
 type CompetitorNames = Map<string, string>;
 
+const PRICE_UNIT_LABELS: Record<NonNullable<MarketOffering["priceUnit"]>, string> = {
+  total: "Total price",
+  unit: "Per unit",
+  session: "Per session",
+  month: "Per month",
+  package: "Per package",
+};
+
 function money(minor: number | null, currency: string | null) {
   if (minor === null) return "Public price unavailable";
   return new Intl.NumberFormat("en-US", { style: "currency", currency: currency ?? "USD" }).format(minor / 100);
@@ -109,29 +117,66 @@ function groupByAuthoredName(rows: MarketOffering[], competitors: CompetitorName
     .sort((left, right) => left.displayName.localeCompare(right.displayName));
 }
 
-function comparableMarketRange(offering: MarketOffering, mappedRows: MarketOffering[]): string {
-  const catalogId = offering.serviceCatalog?.id;
-  if (!catalogId || offering.amountMinMinor === null || !offering.currency || offering.priceType === "none") {
-    return "Not enough comparable prices";
+function ServiceRangeGraphic({ rows }: { rows: MarketOffering[] }) {
+  const priced = rows.filter((row) => row.amountMinMinor !== null && row.priceType !== "none");
+  if (priced.length === 0) {
+    return <p className="mt-2 text-xs text-ink-muted">No comparable public prices.</p>;
   }
-  const qualifier = normalizeMarketOfferingName(offering.qualifier ?? "");
-  const comparable = mappedRows.filter((row) =>
-    row.serviceCatalog?.id === catalogId &&
-    normalizeMarketOfferingName(row.qualifier ?? "") === qualifier &&
-    row.currency === offering.currency &&
-    row.priceUnit === offering.priceUnit &&
-    row.packageQuantity === offering.packageQuantity &&
-    row.priceType === offering.priceType &&
-    row.amountMinMinor !== null &&
-    (row.priceType !== "range" || row.amountMaxMinor !== null));
-  if (new Set(comparable.map((row) => row.competitorId)).size < 2) {
-    return "Not enough comparable prices";
+
+  const currencies = new Set(priced.map((row) => row.currency ?? "USD"));
+  if (currencies.size > 1) {
+    return <p className="mt-2 text-xs text-ink-muted">A single range is unavailable across multiple currencies.</p>;
   }
-  const lower = Math.min(...comparable.map((row) => row.amountMinMinor as number));
-  const upper = offering.priceType === "range"
-    ? Math.max(...comparable.map((row) => row.amountMaxMinor as number))
-    : Math.max(...comparable.map((row) => row.amountMinMinor as number));
-  return `${money(lower, offering.currency)} to ${money(upper, offering.currency)}`;
+
+  const currency = priced[0].currency ?? "USD";
+  const lower = Math.min(...priced.map((row) => row.amountMinMinor as number));
+  const upper = Math.max(...priced.map((row) => row.amountMaxMinor ?? row.amountMinMinor as number));
+  const span = upper - lower;
+  const padding = span > 0 ? span * 0.1 : Math.max(upper * 0.1, 100);
+  const domainLower = Math.max(0, lower - padding);
+  const domainUpper = upper + padding;
+  const position = (value: number) => ((value - domainLower) / Math.max(domainUpper - domainLower, 1)) * 100;
+  const lowerPosition = position(lower);
+  const upperPosition = position(upper);
+  const points = priced.flatMap((row) => {
+    const values = row.amountMaxMinor !== null && row.amountMaxMinor !== row.amountMinMinor
+      ? [row.amountMinMinor as number, row.amountMaxMinor]
+      : [row.amountMinMinor as number];
+    return values.map((value, index) => ({ id: `${row.id}-${index}`, value, label: row.displayName }));
+  });
+  const competitorCount = new Set(priced.map((row) => row.competitorId)).size;
+  const priceUnits = new Set(priced.flatMap((row) => row.priceUnit ? [row.priceUnit] : []));
+  const unitLabel = priceUnits.size === 1
+    ? PRICE_UNIT_LABELS[priceUnits.values().next().value as NonNullable<MarketOffering["priceUnit"]>]
+    : priceUnits.size > 1 ? "Mixed pricing units" : "Published prices";
+
+  return (
+    <div className="mt-2 rounded bg-canvas px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-ink-muted">Market range · {competitorCount} priced {competitorCount === 1 ? "competitor" : "competitors"}</span>
+        <span className="font-semibold tabular-nums text-[#16365C]">{money(lower, currency)} to {money(upper, currency)}</span>
+      </div>
+      <div className="relative mt-2 h-3 rounded-full bg-row-hover">
+        <span
+          className="absolute top-1/2 h-1.5 min-w-1 -translate-y-1/2 rounded-full bg-gold"
+          style={{ left: `${lowerPosition}%`, width: `${Math.max(upperPosition - lowerPosition, 0.75)}%` }}
+        />
+        {points.map((point) => (
+          <span
+            key={point.id}
+            title={`${point.label}: ${money(point.value, currency)}`}
+            className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-[#16365C]"
+            style={{ left: `${position(point.value)}%` }}
+          />
+        ))}
+      </div>
+      <div className="mt-1 flex items-center justify-between text-[11px] text-ink-faint">
+        <span>{money(lower, currency)}</span>
+        <span>{unitLabel}</span>
+        <span>{money(upper, currency)}</span>
+      </div>
+    </div>
+  );
 }
 
 function detailText(event: TenantData["marketIntel"]["changes"][number]): string {
@@ -237,73 +282,89 @@ export default function MarketIntelTab({ tenant, profile }: { tenant: TenantData
     {!latestCompleteCrawlAt ? <section className="rounded-md border border-line bg-card p-4 text-sm text-ink-muted">No competitor crawl has completed yet.</section> : null}
     {latestCompleteCrawlAt && !pricedCompetitorIds.size ? <section className="rounded-md border border-line bg-card p-4 text-sm text-ink-muted">Completed crawls exist, but no verified public prices are available.</section> : null}
 
-    <section className="space-y-4 rounded-md border border-line bg-card p-4">
+    <section className="rounded-md border border-line bg-card p-4">
       <h2 className="section-title">Published service prices</h2>
-      {!serviceCategories.length && !unclassifiedServices.length ? <p className="text-sm text-ink-muted">No verified service prices.</p> : null}
-      {serviceCategories.map((category) => <div key={category.label} className="space-y-3">
-        <h3 className="font-semibold text-[#16365C]">{category.label}</h3>
-        {category.services.map((service) => <div key={service.catalog.id} className="rounded border border-line">
-          <h4 className="border-b border-line px-3 py-2 font-medium">{service.catalog.name}</h4>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
-              <thead className="text-left text-ink-muted"><tr><th className="px-3 py-2">Competitor</th><th className="px-3 py-2">Published name</th><th className="px-3 py-2">Price</th><th className="px-3 py-2">Market range</th><th className="px-3 py-2">Source</th></tr></thead>
-              <tbody>{service.rows.map((offering) => <tr key={offering.id} className="border-t border-line">
-                <td className="px-3 py-2">{displayCompetitor(competitors, offering.competitorId)}</td>
-                <td className="px-3 py-2">{normalizeMarketOfferingName(offering.displayName) !== normalizeMarketOfferingName(service.catalog.name) ? offering.displayName : <span className="text-ink-muted">Canonical match</span>}{offering.qualifier ? <span className="block text-xs text-ink-muted">{offering.qualifier}</span> : null}</td>
-                <td className="px-3 py-2">{offeringPrice(offering)}</td>
-                <td className="px-3 py-2">{comparableMarketRange(offering, mappedServices)}</td>
-                <td className="px-3 py-2"><a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></td>
-              </tr>)}</tbody>
-            </table>
-          </div>
+      <div className="mt-4 space-y-4">
+        {!serviceCategories.length ? <p className="text-sm text-ink-muted">No verified service prices.</p> : null}
+        {serviceCategories.map((category) => <div key={category.label} className="space-y-3">
+          <h3 className="font-semibold text-[#16365C]">{category.label}</h3>
+          {category.services.map((service) => <div key={service.catalog.id} className="rounded border border-line">
+            <div className="border-b border-line px-3 py-2">
+              <h4 className="font-medium">{service.catalog.name}</h4>
+              <ServiceRangeGraphic rows={service.rows} />
+            </div>
+            <div tabIndex={0} aria-label={`${service.catalog.name} prices`} className="max-h-80 overflow-auto overscroll-contain">
+              <table className="w-full min-w-[620px] text-sm">
+                <thead className="sticky top-0 z-10 bg-card text-left text-ink-muted"><tr><th className="px-3 py-2">Competitor</th><th className="px-3 py-2">Published name</th><th className="px-3 py-2">Price</th><th className="px-3 py-2">Source</th></tr></thead>
+                <tbody>{service.rows.map((offering) => <tr key={offering.id} className="border-t border-line">
+                  <td className="px-3 py-2">{displayCompetitor(competitors, offering.competitorId)}</td>
+                  <td className="px-3 py-2">{normalizeMarketOfferingName(offering.displayName) !== normalizeMarketOfferingName(service.catalog.name) ? offering.displayName : <span className="text-ink-muted">Canonical match</span>}{offering.qualifier ? <span className="block text-xs text-ink-muted">{offering.qualifier}</span> : null}</td>
+                  <td className="px-3 py-2">{offeringPrice(offering)}</td>
+                  <td className="px-3 py-2"><a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </div>)}
         </div>)}
-      </div>)}
-      {unclassifiedServices.length ? <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-[#16365C]">Unclassified services</h3>
-          {profile.role === "admin" ? <Link href="/admin/market-data" className="text-sm text-[#1C4E80] underline">Open catalog cleanup</Link> : null}
-        </div>
-        {unclassifiedServices.map((group) => <div key={normalizeMarketOfferingName(group.displayName)} className="rounded border border-line p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">{group.displayName}</h4><span className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Needs catalog mapping</span></div>
-          {group.rows.map((offering) => <p key={offering.id} className="mt-2 text-sm">{displayCompetitor(competitors, offering.competitorId)}: {offering.displayName} · {offeringPrice(offering)} · <a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></p>)}
-        </div>)}
-      </div> : null}
+      </div>
     </section>
 
     <section className="rounded-md border border-line bg-card p-4">
       <h2 className="section-title">Memberships</h2>
-      {membershipGroups.length ? membershipGroups.map((group) => <div key={normalizeMarketOfferingName(group.displayName)} className="mt-3">
-        <h3 className="font-medium text-[#16365C]">{group.displayName}</h3>
-        {group.rows.map((offering) => <p key={offering.id} className="mt-1 text-sm">{displayCompetitor(competitors, offering.competitorId)}: {offering.displayName}{offering.qualifier ? ` (${offering.qualifier})` : ""} · {offeringPrice(offering)} · <a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></p>)}
-      </div>) : <p className="mt-2 text-sm text-ink-muted">No current verified memberships.</p>}
+      <div tabIndex={0} aria-label="Memberships" className="mt-3 max-h-96 overflow-y-auto overscroll-contain pr-2">
+        {membershipGroups.length ? membershipGroups.map((group) => <div key={normalizeMarketOfferingName(group.displayName)} className="mt-3 first:mt-0">
+          <h3 className="font-medium text-[#16365C]">{group.displayName}</h3>
+          {group.rows.map((offering) => <p key={offering.id} className="mt-1 text-sm">{displayCompetitor(competitors, offering.competitorId)}: {offering.displayName}{offering.qualifier ? ` (${offering.qualifier})` : ""} · {offeringPrice(offering)} · <a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></p>)}
+        </div>) : <p className="text-sm text-ink-muted">No current verified memberships.</p>}
+      </div>
     </section>
 
     <section className="rounded-md border border-line bg-card p-4">
       <h2 className="section-title">Packages</h2>
-      {packages.length ? packages.map((offering) => <p key={offering.id} className="mt-2 text-sm">{displayCompetitor(competitors, offering.competitorId)}: {offering.displayName}{offering.qualifier ? ` (${offering.qualifier})` : ""} · {offeringPrice(offering)} · <a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></p>) : <p className="mt-2 text-sm text-ink-muted">No verified packages.</p>}
+      <div tabIndex={0} aria-label="Packages" className="mt-3 max-h-96 overflow-y-auto overscroll-contain pr-2">
+        {packages.length ? packages.map((offering) => <p key={offering.id} className="mt-2 first:mt-0 text-sm">{displayCompetitor(competitors, offering.competitorId)}: {offering.displayName}{offering.qualifier ? ` (${offering.qualifier})` : ""} · {offeringPrice(offering)} · <a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></p>) : <p className="text-sm text-ink-muted">No verified packages.</p>}
+      </div>
     </section>
 
     <section className="rounded-md border border-line bg-card p-4">
       <h2 className="section-title">Current offers</h2>
-      {currentOffers.length ? currentOffers.map((offering) => <p key={offering.id} className="mt-2 text-sm">{displayCompetitor(competitors, offering.competitorId)}: {offering.displayName} · {offeringPrice(offering)}{offering.validThrough ? ` · valid through ${offering.validThrough}` : ""} · <a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></p>) : <p className="mt-2 text-sm text-ink-muted">No current offers.</p>}
+      <div tabIndex={0} aria-label="Current offers" className="mt-3 max-h-96 overflow-y-auto overscroll-contain pr-2">
+        {currentOffers.length ? currentOffers.map((offering) => <p key={offering.id} className="mt-2 first:mt-0 text-sm">{displayCompetitor(competitors, offering.competitorId)}: {offering.displayName} · {offeringPrice(offering)}{offering.validThrough ? ` · valid through ${offering.validThrough}` : ""} · <a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></p>) : <p className="text-sm text-ink-muted">No current offers.</p>}
+      </div>
     </section>
 
 
     <LockedVeil requiredTier="clarity" amount={0} label="Market service gaps and change history" unlocked={allSections}>{allSections ? <>
       <section className="rounded-md border border-line bg-card p-4">
         <h2 className="section-title">Service gaps</h2>
-        {marketIntel.serviceGapAvailable ? marketIntel.tenantServiceCatalog
-          .filter((service) => !mappedServices.some((offering) => offering.serviceCatalogId === service.id))
-          .sort((left, right) => serviceCategoryLabel(left.category).localeCompare(serviceCategoryLabel(right.category)) || left.name.localeCompare(right.name))
-          .map((service) => <p key={service.id} className="mt-2 text-sm">{serviceCategoryLabel(service.category)}: {service.name} is not offered by any selected competitor.</p>) : <p className="mt-2 text-sm text-ink-muted">Map your services before comparing service gaps.</p>}
+        <div tabIndex={0} aria-label="Service gaps" className="mt-3 max-h-96 overflow-y-auto overscroll-contain pr-2">
+          {marketIntel.serviceGapAvailable ? marketIntel.tenantServiceCatalog
+            .filter((service) => !mappedServices.some((offering) => offering.serviceCatalogId === service.id))
+            .sort((left, right) => serviceCategoryLabel(left.category).localeCompare(serviceCategoryLabel(right.category)) || left.name.localeCompare(right.name))
+            .map((service) => <p key={service.id} className="mt-2 first:mt-0 text-sm">{serviceCategoryLabel(service.category)}: {service.name} is not offered by any selected competitor.</p>) : <p className="text-sm text-ink-muted">Map your services before comparing service gaps.</p>}
+        </div>
       </section>
       <section className="rounded-md border border-line bg-card p-4">
         <h2 className="section-title">90-day market changes</h2>
-        {selectedChanges.length ? selectedChanges.map((event) => {
-          const eventSource = sourceUrl(event.detail);
-          return <p key={event.id} className="mt-2 text-sm">{new Date(event.occurredAt).toLocaleDateString()}: {displayCompetitor(competitors, event.competitorId ?? "")} · {detailText(event)}{eventSource ? <> · <a href={eventSource} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></> : null}</p>;
-        }) : <p className="mt-2 text-sm text-ink-muted">No market changes in the last 90 days.</p>}
+        <div tabIndex={0} aria-label="90-day market changes" className="mt-3 max-h-96 overflow-y-auto overscroll-contain pr-2">
+          {selectedChanges.length ? selectedChanges.map((event) => {
+            const eventSource = sourceUrl(event.detail);
+            return <p key={event.id} className="mt-2 first:mt-0 text-sm">{new Date(event.occurredAt).toLocaleDateString()}: {displayCompetitor(competitors, event.competitorId ?? "")} · {detailText(event)}{eventSource ? <> · <a href={eventSource} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></> : null}</p>;
+          }) : <p className="text-sm text-ink-muted">No market changes in the last 90 days.</p>}
+        </div>
       </section>
     </> : <div className="rounded-md border border-line bg-card p-4 text-sm text-ink-muted">Market service gaps and 90-day market changes require Clarity.</div>}</LockedVeil>
+    {unclassifiedServices.length ? <section className="rounded-md border border-line bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="section-title">Unclassified services</h2>
+        {profile.role === "admin" ? <Link href="/admin/market-data" className="text-sm text-[#1C4E80] underline">Open catalog cleanup</Link> : null}
+      </div>
+      <div tabIndex={0} aria-label="Unclassified services" className="mt-3 max-h-96 space-y-3 overflow-y-auto overscroll-contain pr-2">
+        {unclassifiedServices.map((group) => <div key={normalizeMarketOfferingName(group.displayName)} className="rounded border border-line p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">{group.displayName}</h3><span className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Needs catalog mapping</span></div>
+          {group.rows.map((offering) => <p key={offering.id} className="mt-2 text-sm">{displayCompetitor(competitors, offering.competitorId)}: {offering.displayName} · {offeringPrice(offering)} · <a href={offering.sourceUrl} target="_blank" rel="noreferrer" className="text-[#1C4E80] underline">Source</a></p>)}
+        </div>)}
+      </div>
+    </section> : null}
   </div>;
 }

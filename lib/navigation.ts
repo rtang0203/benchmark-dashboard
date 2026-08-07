@@ -1,7 +1,6 @@
 import type { UserRole } from "@/lib/types";
 
 export type DashboardTabId =
-  | "home"
   | "performance"
   | "benchmark"
   | "market_intel"
@@ -19,7 +18,6 @@ export interface NavItem {
 }
 
 export const dashboardNavItems: readonly NavItem[] = [
-  { id: "home", label: "Home" },
   { id: "performance", label: "Performance" },
   { id: "benchmark", label: "Benchmark" },
   { id: "market_intel", label: "Market Intel" },

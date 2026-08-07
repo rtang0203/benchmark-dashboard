@@ -18,7 +18,7 @@ export default function NewPatientsTab({ tenant }: { tenant: TenantData }) {
     <div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="col-span-1 md:col-span-2 bg-card border border-line rounded-md p-4">
-          <h2 className="section-title mb-3">New patients, last 12 weeks</h2>
+          <h2 className="section-title mb-3">New patients, last 12 completed weeks</h2>
           <NewPatientsBarChart data={newPatientsByWeek} />
         </div>
         <div className="flex flex-col gap-4">

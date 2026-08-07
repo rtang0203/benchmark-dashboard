@@ -8,7 +8,6 @@ import type { DashboardTabId } from "@/lib/navigation";
 import TopBar from "@/components/TopBar";
 import Sidebar from "@/components/Sidebar";
 import MobileDrawer from "@/components/MobileDrawer";
-import HomeTab from "@/components/tabs/HomeTab";
 import PerformanceTab from "@/components/tabs/PerformanceTab";
 import RecommendationsTab from "@/components/tabs/RecommendationsTab";
 import GoalsTab from "@/components/tabs/GoalsTab";
@@ -36,13 +35,12 @@ function ActiveTab({ tabId, tenant, profile }: { tabId: DashboardTabId; tenant: 
       return <GoalsTab tenant={tenant} />;
     case "services":
       return <ServicesTab tenant={tenant} />;
-    case "home":
     default:
-      return <HomeTab tenant={tenant} tier={tenant.tier} />;
+      return <PerformanceTab tenant={tenant} showStaff={profile.role !== "staff"} />;
   }
 }
 
-export default function Dashboard({ initialData, profile, tenants, initialTab = "home" }: { initialData: TenantData; profile: AppUser; tenants: TenantMeta[]; initialTab?: DashboardTabId }) {
+export default function Dashboard({ initialData, profile, tenants, initialTab = "performance" }: { initialData: TenantData; profile: AppUser; tenants: TenantMeta[]; initialTab?: DashboardTabId }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<DashboardTabId>(initialTab);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);

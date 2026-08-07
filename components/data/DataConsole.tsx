@@ -8,6 +8,7 @@ import { dismissInvalidImportErrorsAction, ingestCsvAction, mapServiceAliases } 
 import { compatibleRecordTypes, missingRequiredFieldMappings, templates, resolveColumnMap, requiredFields, type CsvTemplateId, type ImportRecordType, type ColumnMap } from "@/lib/import/templates";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_ERROR } from "@/lib/uploadLimits";
 import { serviceCategoryLabel } from "@/lib/serviceCategories";
+import { formatCurrency, formatNumber } from "@/lib/format";
 
 const recordTypes: ImportRecordType[] = ["appointments", "transactions", "memberships"];
 const recordTypeLabels: Record<ImportRecordType, string> = {
@@ -116,10 +117,45 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
 
   return (
     <div className="space-y-6">
-      <section className="grid gap-4 md:grid-cols-3">
-        <div className="bg-card border border-line rounded-md p-4"><div className="text-[10px] uppercase tracking-wide text-ink-muted font-bold">Data current through</div><div className="mt-1 text-lg font-bold text-[#16365C]">{data.latestDataCurrentThrough ?? "No data"}</div></div>
-        <div className="bg-card border border-line rounded-md p-4"><div className="text-[10px] uppercase tracking-wide text-ink-muted font-bold">Latest import</div><div className="mt-1 text-lg font-bold text-[#16365C]">{data.latestImportFinishedAt ?? "None"}</div></div>
-        <div className="bg-card border border-line rounded-md p-4"><div className="text-[10px] uppercase tracking-wide text-ink-muted font-bold">Unmapped services</div><div className="mt-1 text-lg font-bold text-[#16365C]">{data.unmappedServices.length}</div></div>
+      <section className="rounded-md border border-line bg-card p-4">
+        <h2 className="section-title">Data health</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <p className="text-xs text-ink-muted">Data current through</p>
+            <p className="text-sm font-medium text-ink">{data.latestDataCurrentThrough ?? "No data"}</p>
+          </div>
+          <div>
+            <p className="text-xs text-ink-muted">Latest import</p>
+            <p className="text-sm font-medium text-ink">
+              {tenant.dataHealth.latestImportFinishedAt ? new Date(tenant.dataHealth.latestImportFinishedAt).toLocaleString() : "No completed import"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-ink-muted">Unresolved import errors</p>
+            <p className="text-sm font-semibold tabular-nums text-ink">{formatNumber(tenant.dataHealth.unresolvedImportErrors)}</p>
+          </div>
+          <div>
+            <p className="text-xs text-ink-muted">Unmapped revenue</p>
+            <p className="text-sm font-semibold tabular-nums text-ink">{formatCurrency(tenant.dataHealth.unmappedRevenue)}</p>
+            <p className="text-xs text-ink-faint">{formatNumber(data.unmappedServices.length)} service names</p>
+          </div>
+        </div>
+        {tenant.dataHealth.unresolvedImportErrors > 0 || data.unmappedServices.length > 0 ? (
+          <div className="mt-3 divide-y divide-line rounded border border-line">
+            {tenant.dataHealth.unresolvedImportErrors > 0 ? (
+              <a href="#error-queue" className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[#1C4E80]">
+                <span>Review unresolved import errors</span>
+                <span className="font-semibold tabular-nums">{formatNumber(tenant.dataHealth.unresolvedImportErrors)}</span>
+              </a>
+            ) : null}
+            {data.unmappedServices.length > 0 ? (
+              <a href="#map-services" className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[#1C4E80]">
+                <span>Map uncategorized services</span>
+                <span className="font-semibold tabular-nums">{formatCurrency(tenant.dataHealth.unmappedRevenue)}</span>
+              </a>
+            ) : null}
+          </div>
+        ) : <p className="mt-3 text-sm text-ink-muted">No unresolved import errors or service names awaiting mapping.</p>}
       </section>
 
       <section className="bg-card border border-line rounded-md p-4">
@@ -154,12 +190,12 @@ export default function DataConsole({ tenant, data, profile }: { tenant: TenantD
         <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-sm"><thead><tr><th className="px-3 py-2 text-left">File</th><th className="px-3 py-2 text-left">Status</th><th className="px-3 py-2 text-right">OK</th><th className="px-3 py-2 text-right">Errors</th><th className="px-3 py-2 text-left">Finished</th></tr></thead><tbody>{data.importLogs.map((log) => <tr key={log.id} className="border-b border-line"><td className="px-3 py-2 text-ink">{log.filename}</td><td className="px-3 py-2 text-ink-muted">{log.status}</td><td className="px-3 py-2 text-right tabular-nums">{log.rowsOk}</td><td className="px-3 py-2 text-right tabular-nums">{log.rowsError}</td><td className="px-3 py-2 text-ink-muted">{log.finishedAt ?? ""}</td></tr>)}</tbody></table></div>
       </section>
 
-      <section className="bg-card border border-line rounded-md p-4">
+      <section id="error-queue" className="scroll-mt-4 bg-card border border-line rounded-md p-4">
         <h2 className="section-title mb-3">Error Queue</h2>
         {data.importErrors.length ? <div className="space-y-3">{canUpload && dismissibleImports.map((log) => { const count = data.importErrors.filter((error) => error.importId === log.id).length; return <form key={log.id} action={dismissInvalidImportErrorsAction} className="flex flex-wrap items-center justify-between gap-3 rounded border border-line p-3 text-sm"><input type="hidden" name="tenantId" value={tenant.tenantId} /><input type="hidden" name="importId" value={log.id} /><span><b>{log.filename}</b> has no successful rows.</span><DismissImportErrorsButton count={count} /></form>; })}{data.importErrors.map((error) => <div key={error.id} className="border-b border-line py-2 text-sm"><div className="font-bold text-ink">Row {error.rowNumber}: {error.error}</div><pre className="mt-1 whitespace-pre-wrap text-xs text-ink-muted">{JSON.stringify(error.raw, null, 2)}</pre></div>)}</div> : <p className="text-sm text-ink-muted">No unresolved import errors.</p>}
       </section>
 
-      <section className="bg-card border border-line rounded-md p-4">
+      <section id="map-services" className="scroll-mt-4 bg-card border border-line rounded-md p-4">
         <div className="mb-3"><h2 className="section-title">Map Services</h2><p className="mt-1 text-sm text-ink-muted">Map exact Boulevard item names to a category. A saved mapping updates matching historical sales, applies to future imports, and recomputes dashboard rollups.</p></div>
         {data.unmappedServices.length ? (
           canUpload ? (

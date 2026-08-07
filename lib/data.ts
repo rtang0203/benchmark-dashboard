@@ -178,6 +178,13 @@ function formatWeekLabel(dateStr: string): string {
   return `${SHORT_MONTHS[Number(m) - 1]} ${Number(d)}`;
 }
 
+function startOfIsoWeek(dateStr: string): string {
+  const date = new Date(`${dateStr}T00:00:00Z`);
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - daysSinceMonday);
+  return date.toISOString().slice(0, 10);
+}
+
 function initialsFor(fullName: string) {
   return fullName
     .split(" ")
@@ -440,6 +447,7 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
   const monthStart = today.slice(0, 8) + "01";
+  const currentWeekStart = startOfIsoWeek(today);
 
   const [tenantResult, summaryResult, weeklyResult, serviceResult, equipmentResult, staffResult, recommendationResult, servicesCatalogResult, exitIntentResult, marketIntel, cohortsResult, lapsedResult, cancelPatternsResult, bookingResult, scheduleResult, membershipPlanResult, staffSalesResult, dataHealth] =
     await Promise.all([
@@ -456,6 +464,7 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
         .from("weekly_metrics")
         .select("week_start, revenue, new_patients")
         .eq("tenant_id", tenantId)
+        .lt("week_start", currentWeekStart)
         .order("week_start", { ascending: false })
         .limit(12),
       supabase
@@ -529,7 +538,7 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
   const summary = summaryResult.data as SummaryRow;
   const weeklyRows = ((weeklyResult.data ?? []) as WeeklyRow[]).slice().reverse();
   const allServiceRows = (serviceResult.data ?? []) as ServiceRow[];
-  const serviceRows = latestPeriod(allServiceRows);
+  const serviceRows = allServiceRows.filter((row) => row.period === summary.period);
   const equipmentRows = latestPeriod((equipmentResult.data ?? []) as EquipmentMetricRow[]);
   const staffRows = latestPeriod((staffResult.data ?? []) as StaffMetricRow[]);
   const recommendationRows = ((recommendationResult.data ?? []) as RecommendationRow[]).filter(
@@ -652,22 +661,28 @@ export async function getTenantData(tenantId: string, viewer: AppUser): Promise<
       : null,
     revenueQuality: (() => {
       if (allServiceRows.length === 0) return null;
-      const lp = latestPeriod(allServiceRows);
-      const gross = lp.reduce((s, r) => s + numberValue(r.gross), 0);
-      const discounts = lp.reduce((s, r) => s + numberValue(r.discount), 0);
-      const net = lp.reduce((s, r) => s + numberValue(r.revenue), 0);
-      const operatingNet = lp.filter((r) => !NON_OPERATING_CATEGORIES[r.category]).reduce((s, r) => s + numberValue(r.revenue), 0);
+      const currentRows = allServiceRows.filter((row) => row.period === summary.period);
+      const gross = currentRows.reduce((sum, row) => sum + numberValue(row.gross), 0);
+      const discounts = currentRows.reduce((sum, row) => sum + numberValue(row.discount), 0);
+      const net = currentRows.reduce((sum, row) => sum + numberValue(row.revenue), 0);
+      const operatingNet = currentRows
+        .filter((row) => !NON_OPERATING_CATEGORIES[row.category])
+        .reduce((sum, row) => sum + numberValue(row.revenue), 0);
       const nonOperatingNet = net - operatingNet;
-      const distinctPeriods = [...new Set(allServiceRows.map((r) => r.period))].sort().reverse().slice(0, 6);
+      const completedPeriods = [...new Set(allServiceRows.filter((row) => row.period < monthStart).map((row) => row.period))]
+        .sort()
+        .reverse()
+        .slice(0, 6);
       const trend = allServiceRows
-        .filter((r) => distinctPeriods.includes(r.period))
-        .map((r) => ({ period: r.period, category: r.category, revenue: numberValue(r.revenue) }));
-      return { period: lp[0].period, gross, discounts, net, operatingNet, nonOperatingNet, trend };
+        .filter((row) => completedPeriods.includes(row.period))
+        .map((row) => ({ period: row.period, category: row.category, revenue: numberValue(row.revenue) }));
+      return { period: summary.period, gross, discounts, net, operatingNet, nonOperatingNet, trend };
     })(),
     staffSales: (() => {
       const rows = (staffSalesResult.data ?? []) as { period: string; staff_name: string; revenue: number | string; gross: number | string; discount: number | string; transactions: number; patients: number }[];
-      const latest = latestPeriod(rows as Array<{ period: string } & typeof rows[number]>);
-      return latest.map((r) => ({ name: r.staff_name, revenue: numberValue(r.revenue), gross: numberValue(r.gross), discount: numberValue(r.discount), transactions: r.transactions, patients: r.patients }));
+      return rows
+        .filter((row) => row.period === summary.period)
+        .map((row) => ({ name: row.staff_name, revenue: numberValue(row.revenue), gross: numberValue(row.gross), discount: numberValue(row.discount), transactions: row.transactions, patients: row.patients }));
     })(),
     retentionCohorts: ((cohortsResult.data ?? []) as { cohort_month: string; cohort_size: number; returned_30: number | null; returned_60: number | null; returned_90: number | null; returned_180: number | null }[]).map((r) => ({
       cohortMonth: r.cohort_month, cohortSize: r.cohort_size, returned30: r.returned_30, returned60: r.returned_60, returned90: r.returned_90, returned180: r.returned_180,

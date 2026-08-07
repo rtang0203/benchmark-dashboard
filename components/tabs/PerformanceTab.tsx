@@ -1,6 +1,7 @@
 "use client";
 
 import type { TenantData } from "@/lib/types";
+import { formatDateRange } from "@/lib/format";
 import OverviewTab from "@/components/tabs/OverviewTab";
 import NewPatientsTab from "@/components/tabs/NewPatientsTab";
 import EquipmentTab from "@/components/tabs/EquipmentTab";
@@ -25,6 +26,7 @@ function FakeTable({ title }: { title: string }) {
 export default function PerformanceTab({ tenant, showStaff }: { tenant: TenantData; showStaff: boolean }) {
   const equipmentSummary = tenant.lockedSummaries.equipment_pl;
   const staffSummary = tenant.lockedSummaries.staff_comp;
+  const revenueQualityPeriod = tenant.revenueQuality?.period ?? `${tenant.kpis.dataCurrentThrough.slice(0, 8)}01`;
 
   return (
     <div className="space-y-8">
@@ -33,7 +35,12 @@ export default function PerformanceTab({ tenant, showStaff }: { tenant: TenantDa
         <OverviewTab tenant={tenant} />
       </section>
       <section>
-        <h2 className="section-title mb-3">Revenue Quality</h2>
+        <div className="mb-3">
+          <h2 className="section-title">Revenue Quality</h2>
+          <p className="mt-1 text-xs text-ink-faint">
+            Month to date · {formatDateRange(revenueQualityPeriod, tenant.kpis.dataCurrentThrough)}
+          </p>
+        </div>
         <RevenueQualityTab tenant={tenant} />
       </section>
       <section>

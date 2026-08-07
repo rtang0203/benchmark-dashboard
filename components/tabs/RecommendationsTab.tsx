@@ -2,10 +2,12 @@
 
 import type { Recommendation, TenantData } from "@/lib/types";
 import { formatCurrency } from "@/lib/format";
+import { canAccessFeature } from "@/lib/tiers";
 import Card from "@/components/ui/Card";
 import Tag from "@/components/ui/Tag";
 import LockedVeil from "@/components/ui/LockedVeil";
 import { acceptRecommendation, dismissRecommendation, snoozeRecommendation } from "@/components/tabs/recommendationActions";
+import { createMoneyFinderAttribution } from "@/app/dashboard/actions";
 
 function impact(rec: Recommendation) {
   return rec.impactPerMonth ?? 0;
@@ -33,26 +35,43 @@ function Actions({ id }: { id: string }) {
 }
 
 export default function RecommendationsTab({ tenant }: { tenant: TenantData }) {
-  const summary = tenant.lockedSummaries.recommendations;
-  if (!tenant.recommendations) {
-    return (
-      <LockedVeil requiredTier={summary?.requiredTier ?? "clarity"} amount={summary?.amount ?? 0} label={summary?.label ?? "Open recommendation value"}>
-        <Card><div className="h-40 rounded bg-row-hover" /></Card>
-      </LockedVeil>
-    );
-  }
+  const moneySummary = tenant.lockedSummaries.money_finder_full;
+  const moneyUnlocked = canAccessFeature(tenant.tier, "money_finder_full");
+  const missedVisits = tenant.appointments.noShow + tenant.appointments.cancelled;
+  const moneyCard = (
+    <div className="bg-card border border-line rounded-md p-4 border-l-4 border-l-[#1F7A4D]">
+      <div className="text-[10px] font-bold uppercase tracking-wide text-ink-muted">Money Finder</div>
+      <div className="mt-2 text-[22px] font-bold text-pos tabular-nums">
+        {formatCurrency(moneySummary?.amount ?? missedVisits * tenant.appointments.avgTicket)}
+      </div>
+      <p className="text-xs text-ink-muted">No-show and cancellation leakage based on current month activity.</p>
+      {moneyUnlocked && (
+        <form action={createMoneyFinderAttribution} className="mt-3">
+          <input type="hidden" name="tenantId" value={tenant.tenantId} />
+          <button className="rounded bg-[#1C4E80] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-white">Fix It</button>
+        </form>
+      )}
+    </div>
+  );
 
-  const sorted = [...tenant.recommendations].sort((a, b) => impact(b) - impact(a));
+  const recommendationSummary = tenant.lockedSummaries.recommendations;
+  const sorted = tenant.recommendations ? [...tenant.recommendations].sort((a, b) => impact(b) - impact(a)) : [];
   const hero = sorted.find((rec) => rec.status === "new");
   const board = sorted.filter((rec) => ["new", "accepted", "in_progress", "done"].includes(rec.status));
   const measured = sorted.filter((rec) => rec.status === "measured");
 
-  if (!sorted.length) {
-    return <Card><p className="text-sm text-ink-muted">Your recommendations are being prepared.</p></Card>;
-  }
-
-  return (
-    <div className="space-y-6">
+  const recommendationContent = !tenant.recommendations ? (
+    <LockedVeil
+      requiredTier={recommendationSummary?.requiredTier ?? "clarity"}
+      amount={recommendationSummary?.amount ?? 0}
+      label={recommendationSummary?.label ?? "Open recommendation value"}
+    >
+      <Card><div className="h-40 rounded bg-row-hover" /></Card>
+    </LockedVeil>
+  ) : sorted.length === 0 ? (
+    <Card><p className="text-sm text-ink-muted">Your recommendations are being prepared.</p></Card>
+  ) : (
+    <>
       {hero && (
         <Card className="border-l-4 border-l-[#1F7A4D]">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -99,6 +118,24 @@ export default function RecommendationsTab({ tenant }: { tenant: TenantData }) {
       {measured.length > 0 && (
         <section><h2 className="section-title mb-3">Measured Results</h2><div className="space-y-3">{measured.map((rec) => <Card key={rec.id}><h3 className="font-bold text-ink">{rec.title}</h3><p className="text-sm text-ink-muted">{rec.detail}</p></Card>)}</div></section>
       )}
+    </>
+  );
+
+  return (
+    <div className="space-y-6">
+      <section>
+        <h2 className="section-title mb-3">Money Finder</h2>
+        {moneyUnlocked ? moneyCard : (
+          <LockedVeil
+            requiredTier={moneySummary?.requiredTier ?? "clarity"}
+            amount={moneySummary?.amount ?? 0}
+            label={moneySummary?.label ?? "Potential monthly leakage"}
+          >
+            {moneyCard}
+          </LockedVeil>
+        )}
+      </section>
+      {recommendationContent}
     </div>
   );
 }

@@ -32,12 +32,12 @@ export default function RevenueQualityTab({ tenant }: { tenant: TenantData }) {
       </div>
 
       <div className="bg-card border border-line rounded-md p-4 mb-4">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-ink-muted mb-3">Revenue by category, last 6 months</h3>
+        <h3 className="text-xs font-bold uppercase tracking-wide text-ink-muted mb-3">Revenue by category, last 6 completed months</h3>
         <CategoryTrendChart trend={rq.trend} />
       </div>
 
       <div className="bg-card border border-line rounded-md p-4 mb-4">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-ink-muted mb-3">Discounts by category, this month</h3>
+        <h3 className="text-xs font-bold uppercase tracking-wide text-ink-muted mb-3">Discounts by category, month to date</h3>
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs text-ink-muted uppercase">
@@ -63,7 +63,7 @@ export default function RevenueQualityTab({ tenant }: { tenant: TenantData }) {
       </div>
 
       <div className="bg-card border border-line rounded-md p-4 mb-4">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-ink-muted mb-3">Credited sales by staff, this month</h3>
+        <h3 className="text-xs font-bold uppercase tracking-wide text-ink-muted mb-3">Credited sales by staff, month to date</h3>
         {tenant.staffSales.length === 0 ? (
           <p className="text-sm text-ink-faint">No data yet.</p>
         ) : (

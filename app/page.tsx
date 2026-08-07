@@ -31,7 +31,7 @@ export default async function Page({
     profile.tenantId ??
     tenants.find((tenant) => tenant.slug === requestedTenant)?.id ??
     tenants[0]?.id;
-  const initialTab: DashboardTabId = dashboardNavItems.some((item) => item.id === requestedTab && !item.href) ? (requestedTab as DashboardTabId) : "home";
+  const initialTab: DashboardTabId = dashboardNavItems.some((item) => item.id === requestedTab && !item.href) ? (requestedTab as DashboardTabId) : "performance";
 
   if (!targetId) {
     return (
